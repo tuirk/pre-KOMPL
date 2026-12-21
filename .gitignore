@@ -28,3 +28,7 @@ Thumbs.db
 .env.*
 !.env.example
 
+
+# Solo Factory worker run folders (local evidence)
+.project/features/*/runs/
+.project/weeks/*/runs/

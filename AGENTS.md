@@ -2,6 +2,15 @@
 
 Guidance for coding agents working in this repo. Follows the [agents.md](https://agents.md) convention — drop this in any agent harness that auto-loads it. Humans should still read [README.md](./README.md) for product context.
 
+## Project Overview
+
+Name: pre-KOMPL (code and package name `pre-kompl`)
+Purpose: a local, searchable catalog of one person's saved links; the current project is the taxonomy update (kind fix and a user-approved subject list), see `.project/prd.md`
+Primary users: any pre-KOMPL user, one person working with an AI agent through the `pre-kompl-search` skill
+Current phase: see `.project/state.json`
+
+Tech stack: TypeScript (strict, ESM) on Node 22+, run through `tsx` with no build step; SQLite through `better-sqlite3` with FTS5; npm; no deployment target (a local CLI).
+
 ## What this project is
 
 pre-KOMPL is a lightweight bookmark catalog. It ingests messy bookmark exports (browser HTML, Twitter JSON, notes files) into a local SQLite database with FTS5 search. Works standalone; can optionally feed the larger [KOMPL](https://github.com/tuirk/Kompl) project.
@@ -49,6 +58,8 @@ npx tsx --no-warnings src/cli.ts <subcommand>
 There is no test runner, no linter, no formatter configured. Don't add them on a whim — ask first.
 
 ## Code layout
+
+Project memory lives in `.project/` and Claude Code rules in `.claude/rules/` (see Project Memory below). There are no test folders: `test-fixtures/` is a git-ignored scratch area for catalog copies and synthetic exports.
 
 ```
 src/
@@ -113,6 +124,8 @@ src/
 
 ## How to make changes
 
+Planned product work runs through the Feature-delivery lifecycle described under Project Memory and Feature Delivery Rules below. The rules in this section apply inside every Feature as well.
+
 - Small bug fix: edit the file, type-check (`npm run typecheck`), commit.
 - New behavior: the code is the source of truth for the data model; read the affected module and its comments first. Record non-obvious design calls under `docs/decisions/`.
 - Schema change: decide whether it warrants a `CANONICALIZATION_RULES_VERSION` bump (only if URL canonicalization output would differ). Schema-only changes use `CREATE TABLE IF NOT EXISTS` and don't bump the version.
@@ -126,3 +139,95 @@ src/
 - Don't add network calls to the search path. `search` and `rebuild-fts` are pure-local operations.
 - Don't write to the user's `~/.pre-kompl/catalog.db` from tests or scratch scripts. Always use a scratch `PRE_KOMPL_DB` path.
 - Don't drop rows silently. Never-drop principle applies to every code path that touches Items or Instances.
+
+## Project Memory
+
+Read .project/handoff.md and .project/state.json before resuming. They are the
+current operational truth.
+
+Key files:
+
+- .project/prd.md - product/spec source for approved product work
+- .project/roadmap.md - direction, milestones, Now/Next/Later
+- .project/tasks.yml - Feature -> Task backlog source of truth
+- .project/week-plan.md - approved weekly Feature queue and cut line
+- .project/implementation-plan.md - active Feature engineering contract
+- .project/features/FEATURE-###.md - durable evidence for each started Feature
+- .project/quality-policy.md - exact verification commands, smoke runs and protected flows
+- .project/health.md - risks, blockers, quality signals
+- .project/followups.md - categorized continuity ledger for follow-ups, lessons,
+  intended PRD/architecture deviations, and app/tool quirks
+- .project/decisions.md - approved product, architecture, process, release, and
+  risk-acceptance decisions
+
+Normal implementation scope comes from the active Feature in tasks.yml and the
+approved week plan. Do not reread the PRD to expand normal Feature work; use
+prd_link for traceability and flag a real contradiction.
+
+## Feature Delivery Rules
+
+- A Feature is the branch, plan, build, review, verification, and close unit.
+- Tasks are ordered internal steps inside one Feature.
+- The user approves the weekly Feature queue and exception decisions.
+- /mvp-slice is mandatory. It runs after /breakdown and again whenever the MVP
+  is invalidated; /week-start never picks the MVP itself.
+- Normal path: /feature-orchestrator -> fresh feature-researcher run(s)
+  when external behavior matters -> implementation-plan-creator -> builder ->
+  reviewer -> /feature-close.
+- The implementation planner consumes research packets and never browses or
+  searches itself. A fully local Feature launches no researcher.
+- /feature-orchestrator creates the Feature delivery record; /feature-close
+  completes its final evidence.
+- Keep durable continuity in followups.md with FU/LL/DEV/QUIRK IDs; keep formal
+  approval in decisions.md and point to both from handoff/week-plan rather than
+  duplicating detail.
+- Plan and close need no routine user approval; the weekly queue approval covers them.
+- Run /feature-close checkpoint when pausing an active Feature.
+- Use /week-close for the user-approved weekly branch outcome.
+
+## Verification
+
+Use exact commands from .project/quality-policy.md. Do not invent lint, test,
+build, deploy, or GitNexus commands. Record failures or skipped checks in
+handoff.md. Smoke runs use a fresh copy of the owner's catalog in
+`test-fixtures/`, never the real catalog.
+
+## Engineering and security
+
+- Read the active implementation plan before coding.
+- Check GitNexus or the plan's fallback evidence before significant edits.
+- Match local patterns and keep changes scoped to the active Feature.
+- Build for the PRD's real users: no security, privacy, compliance, accessibility, or scale work for audiences that don't exist.
+- Never commit secrets, tokens, credentials, real .env files, catalog files or real exports.
+- Do not merge, release, or deploy outside the appropriate lifecycle gate.
+- `origin` is the public repository `tuirk/pre-KOMPL`. Never push, and never set an upstream on a weekly or Feature branch, without the owner's explicit go.
+
+## Branch rules
+
+```text
+main -> week-NN-short-scope -> feature-FEATURE-###-short-name
+```
+
+/week-start creates weekly branches. /feature-orchestrator creates feature
+branches. /feature-close squash-merges a passing Feature into the weekly branch
+as one commit with its close records. /week-close owns weekly-to-default
+outcome after user approval, recommending a squash merge (one commit per week).
+Never make a commit only to record a push result.
+
+## Lifecycle commands
+
+```text
+/project-init
+/breakdown
+/mvp-slice (required MVP-hypothesis stage)
+/week-start
+/feature-orchestrator
+/implementation-plan
+/feature-close
+/week-close
+/project-close
+```
+
+In Claude Code, run these as `/solo-factory:<command>`.
+
+Prefer state.json next_command and the handoff Resume Command.

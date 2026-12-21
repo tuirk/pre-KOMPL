@@ -1,0 +1,19 @@
+{
+  "project_name": "pre-KOMPL",
+  "phase": "init",
+  "current_week": null,
+  "current_feature": null,
+  "current_week_branch": null,
+  "current_feature_branch": null,
+  "current_branch": "main",
+  "active_task": null,
+  "automatic_repair_attempts": 0,
+  "last_command": "/project-init",
+  "next_command": "/breakdown",
+  "blocked": false,
+  "blockers": [],
+  "mvp_feature_ids": [],
+  "mvp_status": "unselected",
+  "last_session_at": "2026-12-21T16:56:55+03:00",
+  "last_verified_at": "2026-12-21T16:56:55+03:00"
+}
