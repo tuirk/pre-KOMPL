@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Local, searchable catalog of your saved bookmarks across YouTube, GitHub, X/Twitter and the web.",
   "license": "MIT",
+  "keywords": ["pi-package"],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tuirk/pre-Kompl.git"

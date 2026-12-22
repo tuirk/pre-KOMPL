@@ -155,4 +155,15 @@ export interface IngestSummary {
     github_requests?: number;
     firecrawl_credits?: number;
   };
+  // FEATURE-010: the subject step after the import. Absent or null when no list is set
+  // (or the step failed; the saves are stored either way).
+  subjects?: SubjectImportSummary | null;
+}
+
+export interface SubjectImportSummary {
+  joined: Array<{ subject_id: string; subject_name: string; words: string[] }>;
+  not_joined: string[];
+  review: { words: number; groups: number };
+  queue: { waiting: number; from_this_import: number };
+  problems: Array<{ rule: string; message: string }>;
 }

@@ -16,22 +16,22 @@ Primary user/value: any pre-KOMPL user, one person working with an AI agent, mai
 | ID | Milestone | Goal | PRD Link | Success Evidence | Status |
 | --- | --- | --- | --- | --- | --- |
 | M1 | Format-only kinds | Kind answers only "what format is this?", rules decide in a fixed order, and unknown formats are counted honestly | PRD FR-1 to FR-6; Amendment 1 FR-18; Amendment 2 Change 3, FR-32 | 21 of 21 values with "for" and "not for" notes; values no rule assigns: 0; "format still unknown" (`website`, `webpage`, `other`) reported against the 216 of 394 baseline | Done (week 01: FEATURE-001 to 003; MT-001, MT-002 carried) |
-| M2 | Subjects set by the agent, proven (current milestone, holds the MVP) | The agent builds, checks and applies the list with no user step, and the known-answer test shows it tags well enough | Amendment 2 Change 1 steps 1 to 8, Change 2, FR-25 to FR-28, FR-47 | Pass line met on both synthetic catalogs; real-links score and silver check reported beside it; tokens per 100 saves recorded | Done (week 01; MVP validated by the owner, D-017; real-links score not run, Cursor rows FU-022) |
-| M3 | Subjects stay current and searchable | Search by subject, corrections on request, digest and upkeep after each sync | PRD FR-10 to FR-16; Amendment 2 Change 1 steps 9 to 11, FR-29 to FR-31 | A search for "agents" finds every spelling and tagged save; every automatic change logged and undoable; subjects empty for two syncs retired | Planned |
+| M2 | Subjects set by the agent, proven (current milestone, holds the MVP) | The agent builds, checks and applies the list with no user step, and the known-answer test shows it tags well enough | Amendment 2 Change 1 steps 1 to 8, Change 2, FR-25 to FR-28, FR-47 | Pass line met on both synthetic catalogs; real-links score and silver check reported beside it; tokens per 100 saves recorded | Done (week 01; MVP validated by the owner on single runs, D-017; the 2026-12-22 reruns with the fixed skill, 4 runs per model, show the pass line is not met reliably: Sonnet 86.2% / 82.5% right, 1 pass in 8; Opus 78.7% / 84.8%, 0 in 8 (FU-021, FU-040), so PRD Amendment 3 (method v4) reworks the method next week; real-links score not run, Cursor rows FU-022) |
+| M3 | Subjects stay current and searchable | Search by subject, corrections on request, digest and upkeep after each sync | PRD FR-10 to FR-16; Amendment 2 Change 1 steps 9 to 11, FR-29 to FR-31 | A search for "agents" finds every spelling and tagged save; every automatic change logged and undoable; subjects empty for two syncs retired | Done (week 02: FEATURE-006, 009, 010, 012, 013; squash-merged into main 2026-12-22) |
 | M4 | Saves arrive and stay complete | New bookmarks without exports; nothing deleted or moved is lost; incomplete saves retried on their own | Amendment 2 Change 5 and 6, FR-35, FR-38 to FR-42 | No manual export for Chrome, Brave, Edge, Firefox and the drop folder; every temporary failure retried on schedule; 17 of 17 dead links shown as `broken` | Planned |
 | M5 | More ways to filter | Reading status, licence types, folder labels and a SKOS export | Amendment 2 Change 4, FR-33 to FR-37, FR-46 | Each facet filters search and is counted in status; the SKOS file passes the integrity checks | Planned |
-| M6 | Any agent, for free | One npm install, one skill folder, optional MCP, a Claude Code plugin and a pi package, and docs that match | Amendment 2 Change 7, FR-17, FR-43 to FR-45, NFR-8 | Install runs on Windows and Linux; every skill and README command runs as written | In progress (npm install and the one skill folder done in FEATURE-028; MCP, plugin, pi package and docs later) |
+| M6 | Any agent, for free | One npm install, one skill folder, optional MCP, a Claude Code plugin and a pi package, and docs that match | Amendment 2 Change 7, FR-17, FR-43 to FR-45, NFR-8 | Install runs on Windows and Linux; every skill and README command runs as written | In progress (npm install and the one skill folder done in FEATURE-028; Claude Code plugin and pi package done in FEATURE-030; MCP and docs later) |
 
 ## Now / Next / Later
 
 ### Now
 
-- Week 01 closed 2026-12-22: M1 and M2 done, the MVP validated by the owner (D-017); the week is squash-merged into main locally (no push, FU-001, FU-025).
-- Next: /week-start for week 02, with M3 (search by subject, corrections on request, digest, upkeep) first; carried hand checks MT-001 to MT-004, MT-006 and MT-007.
+- Week 02 closed 2026-12-22: M3 done (search by subject, corrections with undo, digest and counts, tags follow list changes, upkeep) plus the Claude Code plugin and pi package (M6 part); squash-merged into main locally (no push, FU-001, FU-025).
+- PRD Amendment 3 (method v4: one set of size rules, closed escape hatches, the trial optional, a fair test with time) approved 2026-12-22 (D-018 to D-035). Next: /breakdown records its Features (plan at D:/pre-kompl-wt/method-fix-plan/plan.md), then /week-start for week 03.
 
 ### Next
 
-- M3 (search by subject, corrections, digest, upkeep), then M4 (sync and gap-filling); the MVP passed (D-017).
+- Method v4 (Amendment 3) with the skill and README rewrite (re-scoped FEATURE-011), then M4 (sync and gap-filling).
 
 ### Later
 
@@ -47,7 +47,7 @@ Primary user/value: any pre-KOMPL user, one person working with an AI agent, mai
 - Folder words mapping saves to subjects by themselves (Amendment 1).
 - Any LLM, embedding or API-key dependency inside pre-KOMPL.
 - One shared subject list for all users.
-- Broader/narrower hierarchy and related terms.
+- Broader/narrower hierarchy and related terms, for now: Amendment 3 keeps the list flat and puts two levels behind measured triggers (FEATURE-037, Backlog; D-022).
 - Cross-source creator identity and Work grouping.
 - The person checking tags, paid services and paid APIs, scraping X, and a fully automatic X import (Amendment 2).
 - Audience level, place and genre as facets.
@@ -69,11 +69,16 @@ Primary user/value: any pre-KOMPL user, one person working with an AI agent, mai
 | Q11 | Whether a real-links catalog can be gathered for free and cleanly, and from which lists and sites | Amendment 2 Q11 | Tuana, with Claude | Open; holds FEATURE-017 in Backlog until a feasibility check |
 | Q12 | A target for the agent's tokens per 100 saves | Amendment 2 Q12 | Tuana | Open, before week close |
 | Q13 | Which agents besides Claude Code are available for the MVP test, and which model family other than Claude writes the synthetic catalogs at no paid cost | Amendment 2 Q13, widened at /breakdown 2026-12-21 | Tuana | Resolved 2026-12-21: Gemini CLI on its free tier writes the catalogs and runs as the third agent; Haiku is the weaker Claude model (D-012). The free tier is checked before install |
-| Q14 | Does the pass line apply to every agent tested, or to the owner's usual model only? | /mvp-slice 2026-12-21 | Tuana | Open, before the MVP record is judged. Working default: the usual model must pass; Haiku and Gemini are reported, and a model that fails becomes a stated minimum in the skill |
+| Q14 | Does the pass line apply to every agent tested, or to the owner's usual model only? | /mvp-slice 2026-12-21 | Tuana | Resolved 2026-12-22 (D-017): the pass line applies to the usual model; Amendment 3 replaces the pass line with the fair score (D-024) and targets Sonnet and Opus class agents |
 
 ## Latest Roadmap Update
 
-Date: 2026-12-21 (21:40)
+Date: 2026-12-22 (23:30)
+Changed: M2 note corrected with the 4-run rerun averages; M3 Done; Now and Next for Amendment 3; Q14 resolved; hierarchy line points to D-022
+Reason: /week-close for week 02
+Source: `.project/week-close.md`, `.project/followups.md` FU-021 and FU-040, PRD Amendment 3
+
+Previous: Date: 2026-12-21 (21:40)
 Changed: MVP re-selected (FEATURE-004, 005, 007, 008, 015, 014, 016) with a restated hypothesis and evidence; Q13 resolved (Gemini CLI, D-012); Q14 added; Now updated
 Reason: /mvp-slice after the Amendment 2 refinement
 Source: `.project/tasks.yml`, `.project/health.md`, owner's answers 2026-12-21

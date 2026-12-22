@@ -133,6 +133,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS instances_fts USING fts5(
   creator_name,
   url_canonical,
   topics,
+  subject_names,
   source UNINDEXED,
   kind UNINDEXED,
   ingest_status UNINDEXED,
@@ -141,8 +142,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS instances_fts USING fts5(
 );
 `;
 
-// Bump when instances_fts column set changes. openDb() drops/recreates + rebuilds on mismatch.
-export const FTS_SCHEMA_VERSION = 2;
+// Bump when instances_fts column set changes. openDb() drops/recreates + rebuilds on
+// mismatch, on read-write opens only. v3 added subject_names (FEATURE-009).
+export const FTS_SCHEMA_VERSION = 3;
 
 const INSTANCES_FTS_CREATE_SQL = `
 CREATE VIRTUAL TABLE instances_fts USING fts5(
@@ -153,6 +155,7 @@ CREATE VIRTUAL TABLE instances_fts USING fts5(
   creator_name,
   url_canonical,
   topics,
+  subject_names,
   source UNINDEXED,
   kind UNINDEXED,
   ingest_status UNINDEXED,
@@ -185,7 +188,10 @@ export function openDb(path: string, opts?: { readonly?: boolean }): DB {
   // Structure steps go first on the read-write path: their backup must capture the
   // catalog before the FTS and folder-root migrations below write to it.
   if (!opts?.readonly) upgradeSchemaIfNeeded(db, path);
-  migrateInstancesFtsIfNeeded(db);
+  // A read-only open can't drop and rebuild the index (it would throw), and its
+  // users (`sql`, the harness) read the tables, not the index. The next read-write
+  // open rebuilds it.
+  if (!opts?.readonly) migrateInstancesFtsIfNeeded(db);
   if (!opts?.readonly) migrateFolderRootsIfNeeded(db);
   return db;
 }
@@ -432,6 +438,109 @@ function extractFtsTopics(source: string, sourcePayloadJson: string | null): str
   }
 }
 
+// ── Subject links (FEATURE-009) ───────────────────────────────────────────
+// The one definition of "this save has this subject", shared by the index, the
+// --subject filter, each hit's subject list and the subject facet.
+
+// False until schema step 1 lands (its backup failed, or a read-only open of an
+// older catalog); every subject read then returns nothing.
+export function hasSubjectTables(db: DB): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'subject_tags'").get() !== undefined;
+}
+
+// Rows (instance_id, subject_id, origin 'topic'|'agent', unsure 0|1), for set
+// subjects only. `scopeIds` > 0 adds `IN (?, ...)` to both halves, so the caller
+// passes its ids twice and a one-save read parses only that save's payload.
+//
+// Agent half: live batch tags only; trial tags (batch_id NULL) are trial evidence
+// and never count (FU-018). Topic half: the same exact word match as `topicSubjects`
+// (subject-digest.ts) and `coveredByTopicMapping` (subject-trial.ts): a GitHub save's
+// payload `topics` array, text elements only, compared as stored. Keep the three
+// alike. The CASE guard keeps a malformed payload from throwing in json_each. UNION
+// (not UNION ALL): two variants of one subject on one save give one row.
+export function subjectLinksSql(scopeIds = 0): string {
+  const scope = (col: string) =>
+    scopeIds > 0 ? ` AND ${col} IN (${Array.from({ length: scopeIds }, () => "?").join(",")})` : "";
+  return `
+    SELECT st.instance_id AS instance_id, st.subject_id AS subject_id, 'agent' AS origin,
+           CASE st.outcome WHEN 'unsure' THEN 1 ELSE 0 END AS unsure
+    FROM subject_tags st
+    JOIN subjects sst ON sst.id = st.subject_id AND sst.state = 'set'
+    WHERE st.batch_id IS NOT NULL AND st.outcome IN ('subject', 'unsure')${scope("st.instance_id")}
+    UNION
+    SELECT si.id, sg.subject_id, 'topic', 0
+    FROM instances si
+    JOIN json_each(CASE WHEN json_valid(si.source_payload_json)
+                         AND json_type(si.source_payload_json, '$.topics') = 'array'
+                        THEN json_extract(si.source_payload_json, '$.topics') ELSE '[]' END) sj
+    JOIN topic_group_variants sv ON sv.variant = sj.value
+    JOIN topic_groups sg ON sg.id = sv.group_id
+    JOIN subjects ssg ON ssg.id = sg.subject_id AND ssg.state = 'set'
+    WHERE si.source = 'github' AND sj.type = 'text' AND sj.value != ''${scope("si.id")}`;
+}
+
+export interface SubjectLink { instance_id: string; subject_id: string; name: string; origin: "topic" | "agent"; unsure: boolean }
+
+// Read live from the tables. No ids means the whole catalog.
+export function subjectLinks(db: DB, instanceIds?: string[]): SubjectLink[] {
+  if (!hasSubjectTables(db)) return [];
+  if (instanceIds && instanceIds.length === 0) return [];
+  const ids = instanceIds ?? [];
+  const rows = db.prepare(
+    `SELECT l.instance_id, l.subject_id, s.name, l.origin, l.unsure
+     FROM (${subjectLinksSql(ids.length)}) l
+     JOIN subjects s ON s.id = l.subject_id
+     ORDER BY l.instance_id, l.subject_id, l.origin`
+  ).all(...ids, ...ids) as Array<{ instance_id: string; subject_id: string; name: string; origin: "topic" | "agent"; unsure: number }>;
+  return rows.map((r) => ({ ...r, unsure: r.unsure === 1 }));
+}
+
+// What subject_names holds per save: its sure set-subject names, distinct, in subject
+// id order, joined with spaces. Unsure tags stay out, as they never count toward a
+// subject in `catalogCounts`; --subject lists them apart. The one-save path
+// (upsertInstanceFts) and the bulk path (syncSubjectFts) both build it here, so they
+// write the same string.
+function subjectNames(db: DB, instanceIds?: string[]): Map<string, string> {
+  const per = new Map<string, Map<string, string>>();
+  for (const l of subjectLinks(db, instanceIds)) {
+    if (l.unsure) continue;
+    const m = per.get(l.instance_id) ?? new Map<string, string>();
+    m.set(l.subject_id, l.name);
+    per.set(l.instance_id, m);
+  }
+  const out = new Map<string, string>();
+  for (const [id, m] of per) out.set(id, [...m.keys()].sort().map((k) => m.get(k)!).join(" "));
+  return out;
+}
+
+// Brings subject_names in line with the subject tables and returns how many rows it
+// rewrote. Every writer of subjects, topic_groups, topic_group_variants or
+// subject_tags calls it inside its transaction, so a rollback undoes the refresh too.
+// It diffs wanted against stored rather than being told which saves changed: a merge,
+// a retire or an undo touches saves no writer would want to work out.
+export function syncSubjectFts(db: DB): number {
+  const want = subjectNames(db);
+  const have = new Map(
+    (db.prepare("SELECT instance_id, subject_names FROM instances_fts").all() as Array<{ instance_id: string; subject_names: string | null }>)
+      .map((r) => [r.instance_id, r.subject_names ?? ""])
+  );
+  let changed = 0;
+  for (const [id, names] of have) {
+    if ((want.get(id) ?? "") !== names) {
+      upsertInstanceFts(db, id);
+      changed++;
+    }
+  }
+  // A save with subjects but no index row at all gets one too.
+  for (const id of want.keys()) {
+    if (!have.has(id)) {
+      upsertInstanceFts(db, id);
+      changed++;
+    }
+  }
+  return changed;
+}
+
 // Load the seen set for Instance dedup. O(N) at start; O(1) per check after.
 export function loadSeenInstances(db: DB): Set<string> {
   const rows = db
@@ -503,13 +612,15 @@ export function upsertInstanceFts(db: DB, instanceId: string): void {
   }
 
   const topics = extractFtsTopics(inst.source, inst.source_payload_json);
+  // Scoped to this one save, so every ingest and rebuild call stays cheap.
+  const subject_names = subjectNames(db, [instanceId]).get(instanceId) ?? "";
 
   db.prepare("DELETE FROM instances_fts WHERE instance_id = ?").run(instanceId);
   db.prepare(
     `INSERT INTO instances_fts (
        instance_id, title, description, folder_paths, creator_name,
-       url_canonical, topics, source, kind, ingest_status, partial_reason
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       url_canonical, topics, subject_names, source, kind, ingest_status, partial_reason
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     inst.id,
     inst.title ?? "",
@@ -518,6 +629,7 @@ export function upsertInstanceFts(db: DB, instanceId: string): void {
     creator_name,
     inst.url_canonical,
     topics,
+    subject_names,
     inst.source,
     inst.kind,
     inst.ingest_status,

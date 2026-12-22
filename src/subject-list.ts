@@ -4,12 +4,15 @@
 // only; whether the subjects are good is the MVP test's to measure. No network, no
 // LLM, no embedding (NFR-1).
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import type { DB } from "./db.js";
-import { openDb } from "./db.js";
+import { openDb, syncSubjectFts } from "./db.js";
 import { loadConfig } from "./config.js";
 import { compact, gatherSubjectEvidence, singularKey } from "./subject-gather.js";
 import { findBuildSample, readInput, summaryCounts } from "./subject-sample.js";
 import { findTrialSample, trialState } from "./subject-trial.js";
+import { clearReproposalFlag, reproposalFlag } from "./subject-digest.js";
+import { openReproposal, storeReproposal, storeReproposalFixRound } from "./subject-reproposal.js";
 
 // Method v3 step 2 aims at about 20 to 60 subjects. "About" in the AC makes this a
 // warning, not a rule: a list outside the band is stored and the agent is told.
@@ -291,6 +294,13 @@ function storeProposal(db: DB, subjects: ProposedSubject[], topics: TopicIndex, 
         JSON.stringify({ trial: fixRound.trialSampleId, subjects: proposedSnapshot(db), kept: keptIds.size, new: subjects.length - keptIds.size, retired_ids: retiredIds })
       );
     }
+
+    // FEATURE-012: any stored proposal answers the re-proposal flag's one request
+    // (FR-29), so the clear rides on this transaction.
+    clearReproposalFlag(db, now);
+    // A no-op today (search indexes set subjects only, and a set list refuses a
+    // proposal); here so FEATURE-013's re-proposal can't leave the index behind.
+    syncSubjectFts(db);
   })();
 
   const n = subjects.length;
@@ -299,6 +309,26 @@ function storeProposal(db: DB, subjects: ProposedSubject[], topics: TopicIndex, 
     warnings.push(`Warning: ${n} subjects; the method aims at about ${LIST_SIZE_MIN} to ${LIST_SIZE_MAX}. The list is stored.`);
   }
   return { stored: true, subjects: n, kept, new: n - kept, dropped, retired, fix_round: fixRound !== undefined, warnings };
+}
+
+function parseAndCheck(db: DB, text: string): { subjects: ProposedSubject[]; topics: TopicIndex; problems: ListProblem[] } {
+  const topics = buildTopicIndex(db);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (e) {
+    return { subjects: [], topics, problems: [{ rule: "bad_shape", message: `The file is not valid JSON: ${(e as Error).message}` }] };
+  }
+  const checked = checkListRules(parsed, topics);
+  return { subjects: checked.subjects, topics, problems: checked.problems };
+}
+
+function withSizeWarning<T extends { subjects: number; warnings: string[] }>(r: T): T {
+  const n = r.subjects;
+  if (n < LIST_SIZE_MIN || n > LIST_SIZE_MAX) {
+    r.warnings.push(`Warning: ${n} subjects; the method aims at about ${LIST_SIZE_MIN} to ${LIST_SIZE_MAX}. The list is stored.`);
+  }
+  return r;
 }
 
 // `pre-kompl subjects propose <file|-> [--json]`
@@ -323,7 +353,40 @@ export function cmdSubjectsPropose(file: string, opts: { json?: boolean } = {}):
         message: `${c.missing.length} of ${c.size} build-sample saves have no summary yet; store them with \`pre-kompl subjects summaries\` before proposing a list.`,
       }];
     } else if (setCount > 0) {
-      problems = [{ rule: "list_is_set", message: "The trial has set the list; change it through corrections." }];
+      // FEATURE-013: on a set list, a proposal is the one new list the re-proposal flag
+      // asked for, or that new list's one fix round. The set list stays in use until
+      // the new one is set.
+      const rp = openReproposal(db);
+      const state = rp?.trial ? trialState(db, rp.trial) : null;
+      if (rp && !rp.trial) {
+        problems = [{
+          rule: "reproposal_waiting",
+          message: "A new proposed list is already waiting; draw its trial with `pre-kompl subjects trial`.",
+        }];
+      } else if (rp && state === "waiting_for_runs") {
+        problems = [{
+          rule: "trial_in_progress",
+          message: "The new list's trial has started; the list can change only in its one fix round, after both runs (or a single run).",
+        }];
+      } else if (rp && state === "fix_round_used") {
+        problems = [{ rule: "fix_round_used", message: "The new list's one fix round was used; set it with `pre-kompl subjects set`." }];
+      } else if (!rp && !reproposalFlag(db).set) {
+        problems = [{
+          rule: "list_is_set",
+          message:
+            "The trial has set the list; change it through corrections. A new list is proposed only when `pre-kompl subjects counts` has requested one.",
+        }];
+      } else {
+        const checked = parseAndCheck(db, text);
+        if (checked.problems.length) problems = checked.problems;
+        else {
+          const res = rp
+            ? storeReproposalFixRound(db, rp, checked.subjects, checked.topics)
+            : storeReproposal(db, checked.subjects, checked.topics);
+          if (res.ok) result = withSizeWarning(res.value);
+          else problems = res.problems;
+        }
+      }
     } else if (trial && trialState(db, trial) === "waiting_for_runs") {
       problems = [{
         rule: "trial_in_progress",
@@ -332,20 +395,11 @@ export function cmdSubjectsPropose(file: string, opts: { json?: boolean } = {}):
     } else if (trial && trialState(db, trial) === "fix_round_used") {
       problems = [{ rule: "fix_round_used", message: "The trial's one fix round was used; set the list with `pre-kompl subjects set`." }];
     } else {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch (e) {
-        problems = [{ rule: "bad_shape", message: `The file is not valid JSON: ${(e as Error).message}` }];
-      }
+      const checked = parseAndCheck(db, text);
+      problems = checked.problems;
       if (problems.length === 0) {
-        const topics = buildTopicIndex(db);
-        const checked = checkListRules(parsed, topics);
-        problems = checked.problems;
-        if (problems.length === 0) {
-          // Only fix_round_allowed reaches here with a trial (the gates above).
-          result = storeProposal(db, checked.subjects, topics, trial ? { trialSampleId: trial.id } : undefined);
-        }
+        // Only fix_round_allowed reaches here with a trial (the gates above).
+        result = storeProposal(db, checked.subjects, checked.topics, trial ? { trialSampleId: trial.id } : undefined);
       }
     }
   } finally {
@@ -367,15 +421,25 @@ export function cmdSubjectsPropose(file: string, opts: { json?: boolean } = {}):
   // The retired clause shows only when there is one, so the line outside a trial
   // reads as it did before FEATURE-007.
   const retired = result.retired > 0 ? ` (${result.retired} retired because the trial names them)` : "";
+  const reproposal = (result as StoreResult & { reproposal?: boolean }).reproposal === true;
+  const dropped = reproposal ? `${result.dropped} set subjects to drop when it is set` : `${result.dropped} dropped`;
   console.log(
-    `Stored ${result.subjects} proposed subjects: ${result.kept} kept their identifiers, ${result.new} new, ${result.dropped} dropped${retired}.`
+    `Stored ${result.subjects} proposed subjects: ${result.kept} kept their identifiers, ${result.new} new, ${dropped}${retired}.`
   );
   for (const w of result.warnings) console.log(w);
   if (result.fix_round) console.log("This was the trial's one fix round; set the list with `pre-kompl subjects set`.");
+  if (reproposal) {
+    console.log(
+      "The set list stays in use until the new list is set" +
+        (result.fix_round ? "." : "; draw the new list's trial with `pre-kompl subjects trial`.")
+    );
+  }
 }
 
-// `pre-kompl subjects list [--json]`: reads only.
-export function cmdSubjectsList(opts: { json?: boolean } = {}): void {
+// `pre-kompl subjects list [--json] [--out <file>]`: reads the catalog only. `--out`
+// writes the same view (AC-004, FEATURE-010) to a new file, so an export never
+// overwrites one the user keeps.
+export function cmdSubjectsList(opts: { json?: boolean; out?: string } = {}): void {
   const db = openDb(loadConfig().dbPath);
   let rows: Array<{ id: string; name: string; for_note: string | null; not_for_note: string | null; state: string; origin: string; created_at: number; updated_at: number }>;
   let words: Array<{ subject_id: string; label: string; group_id: string; variant: string | null }>;
@@ -414,22 +478,39 @@ export function cmdSubjectsList(opts: { json?: boolean } = {}): void {
     }))
     .sort((a, b) => (norm(a.name) < norm(b.name) ? -1 : norm(a.name) > norm(b.name) ? 1 : 0));
 
-  if (opts.json) {
-    console.log(JSON.stringify({ subjects }, null, 2));
+  const lines: string[] = [];
+  if (opts.json) lines.push(JSON.stringify({ subjects }, null, 2));
+  else if (subjects.length === 0) lines.push("No subjects yet.");
+  else {
+    const states = new Map<string, number>();
+    for (const s of subjects) states.set(s.state, (states.get(s.state) ?? 0) + 1);
+    lines.push(`${subjects.length} subjects (${[...states].map(([k, n]) => `${n} ${k}`).join(", ")})`);
+    for (const s of subjects) {
+      lines.push(`\n${s.id}  ${s.name}  [${s.state}, origin: ${s.origin}]`);
+      lines.push(`  For: ${s.for ?? ""}`);
+      lines.push(`  Not for: ${s.not_for ?? ""}`);
+      const tg = s.topic_groups.map((g) => `${g.label} (${listOf(g.variants)})`).join("; ");
+      lines.push(`  Topic groups: ${tg || "none"}`);
+    }
+  }
+  if (opts.out === undefined) {
+    for (const l of lines) console.log(l);
     return;
   }
-  if (subjects.length === 0) {
-    console.log("No subjects yet.");
-    return;
+  try {
+    // "wx": create only, so an existing file is never overwritten.
+    writeFileSync(opts.out, lines.join("\n") + "\n", { flag: "wx" });
+  } catch (e) {
+    const problems: ListProblem[] = (e as NodeJS.ErrnoException).code === "EEXIST"
+      ? [{ rule: "file_exists", message: `${opts.out} already exists; give a new file name, so no export is overwritten.` }]
+      : [{ rule: "write_failed", message: `${opts.out} could not be written: ${(e as Error).message}` }];
+    if (opts.json) console.log(JSON.stringify({ written: false, problems }, null, 2));
+    else {
+      console.error(`Refused; nothing was written (${problems.length} problem${problems.length === 1 ? "" : "s"}):`);
+      for (const p of problems) console.error(`  ${p.rule}: ${p.message}`);
+    }
+    process.exit(1);
   }
-  const states = new Map<string, number>();
-  for (const s of subjects) states.set(s.state, (states.get(s.state) ?? 0) + 1);
-  console.log(`${subjects.length} subjects (${[...states].map(([k, n]) => `${n} ${k}`).join(", ")})`);
-  for (const s of subjects) {
-    console.log(`\n${s.id}  ${s.name}  [${s.state}, origin: ${s.origin}]`);
-    console.log(`  For: ${s.for ?? ""}`);
-    console.log(`  Not for: ${s.not_for ?? ""}`);
-    const tg = s.topic_groups.map((g) => `${g.label} (${listOf(g.variants)})`).join("; ");
-    console.log(`  Topic groups: ${tg || "none"}`);
-  }
+  if (opts.json) console.log(JSON.stringify({ written: true, out: opts.out, subjects: subjects.length }, null, 2));
+  else console.log(`Wrote ${subjects.length} subjects to ${opts.out}.`);
 }

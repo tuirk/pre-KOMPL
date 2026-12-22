@@ -8,6 +8,10 @@ import { cmdSubjectsSample, cmdSubjectsSummaries } from "./subject-sample.js";
 import { cmdSubjectsPropose, cmdSubjectsList } from "./subject-list.js";
 import { cmdSubjectsTrial, cmdSubjectsTrialTags, cmdSubjectsSingleRun, cmdSubjectsSet } from "./subject-trial.js";
 import { cmdSubjectsQueue, cmdSubjectsTag, cmdSubjectsUndoBatch, cmdSubjectsReview } from "./subject-tagging.js";
+import { cmdSubjectsChange, cmdSubjectsLog, cmdSubjectsUndo } from "./subject-corrections.js";
+import { cmdSubjectsCounts, cmdSubjectsDigest } from "./subject-digest.js";
+import { cmdSubjectsNewWords } from "./subject-import.js";
+import { cmdSubjectsAddWished, cmdSubjectsUpkeep, cmdSubjectsWishes } from "./subject-upkeep.js";
 
 const program = new Command();
 program
@@ -105,8 +109,18 @@ subjects
   .command("list")
   .description("Show the stored subject list: identifier, name, state, origin, notes and topic groups")
   .option("--json", "output the list as JSON")
+  .option("--out <file>", "also write the same view (or the JSON with --json) to a new file; an existing file is refused")
   .action((opts) => {
     cmdSubjectsList(opts);
+  });
+
+subjects
+  .command("new-words")
+  .description("Show the topic words waiting for review: groups that reached the threshold after the list was set and that no subject holds; reads only")
+  .option("--min-saves <n>", "a group must appear on at least this many saves (default 3)")
+  .option("--json", "output the review list as JSON")
+  .action((opts) => {
+    cmdSubjectsNewWords(opts);
   });
 
 // The setting flags below have no commander defaults, so the code can tell "not
@@ -158,6 +172,7 @@ subjects
   .command("queue")
   .description("Print the saves still to tag, with their evidence and the set list; refused until the trial is recorded and the list is set")
   .option("--limit <n>", "how many saves to show (default 50)")
+  .option("--retag", "show the re-tag offer instead: unsure saves to retry, and saves a subject added from wishes may fit")
   .option("--json", "output the queue as JSON")
   .action((opts) => {
     cmdSubjectsQueue(opts);
@@ -167,6 +182,7 @@ subjects
   .command("tag <file>")
   .description("Store one batch of tags from a JSON file or - for stdin; code checks each quote, the thin-evidence rule and the trial's disagreements")
   .option("--min-own-text <n>", "a save with fewer letters and digits of its own text is unsure (default 15)")
+  .option("--retag", "answer saves on the re-tag offer again; each new tag replaces the save's live tag, and undo-batch puts it back")
   .option("--json", "output the result as JSON")
   .action((file: string, opts) => {
     cmdSubjectsTag(file, opts);
@@ -190,6 +206,85 @@ subjects
     cmdSubjectsReview(opts);
   });
 
+// Corrections to the set list (FEATURE-006). No commander defaults: `--asked-by` is
+// checked in code, so a missing value is a JSON refusal, not commander's error.
+subjects
+  .command("change <file>")
+  .description("Rename, merge, split or retire set subjects, or edit their notes, from a JSON file or - for stdin; all or nothing, checked against the list rules and logged")
+  .option("--json", "output the result as JSON")
+  .action((file: string, opts) => {
+    cmdSubjectsChange(file, opts);
+  });
+
+subjects
+  .command("log")
+  .description("Show the subject change log, newest first, and which change `subjects undo` would reverse next; reads only")
+  .option("--limit <n>", "show only the newest n rows (default all)")
+  .option("--json", "output the log as JSON")
+  .action((opts) => {
+    cmdSubjectsLog(opts);
+  });
+
+subjects
+  .command("undo")
+  .description("Undo the newest subject change not yet undone (a correction with its tag moves, a tag batch, or an import's spelling joins)")
+  .option("--asked-by <who>", "user or agent: who asked for the undo")
+  .option("--json", "output the result as JSON")
+  .action((opts) => {
+    cmdSubjectsUndo(opts);
+  });
+
+// FEATURE-012: whole-catalog counts and the run digest. The level flags have no
+// commander defaults (FR-28). `--max-share` here is a share of all saves (default a
+// quarter), not the trial's share of trial tags (default a third).
+subjects
+  .command("counts")
+  .description("Show whole-catalog subject counts; after tagging, records a request for a new list at the next sync when a level is crossed")
+  .option("--max-share <pct>", "the largest subject may hold at most this share of all saves (default a quarter; not the trial's --max-share)")
+  .option("--max-near-empty <pct>", "subjects with 0 or 1 save may be at most this share of the set list (default a quarter)")
+  .option("--json", "output the counts as JSON")
+  .action((opts) => {
+    cmdSubjectsCounts(opts);
+  });
+
+subjects
+  .command("digest")
+  .description("With --write, write the end-of-run digest of plain facts (judging the next-sync request as counts does); without, print the latest digest")
+  .option("--write", "work out, store and print a new digest")
+  .option("--tokens <n>", "the tokens the agent reports for this run (only with --write)")
+  .option("--max-share <pct>", "as for counts: a share of all saves (default a quarter)")
+  .option("--max-near-empty <pct>", "as for counts (default a quarter)")
+  .option("--json", "output the digest as JSON")
+  .action((opts) => {
+    cmdSubjectsDigest(opts);
+  });
+
+// FEATURE-013: the upkeep run after each sync. `--min-saves` has no commander default.
+subjects
+  .command("wishes")
+  .description("Show the wished-for subjects of no-fit saves not yet used by a new subject, with a tally by spelling; reads only")
+  .option("--json", "output the wishes as JSON")
+  .action((opts) => {
+    cmdSubjectsWishes(opts);
+  });
+
+subjects
+  .command("add-wished <file>")
+  .description("Add a set subject for each group of wishes on enough saves, from a JSON file or - for stdin; checked against the list rules, logged and undoable")
+  .option("--min-saves <n>", "a group must hold at least this many saves (default 3)")
+  .option("--json", "output the result as JSON")
+  .action((file: string, opts) => {
+    cmdSubjectsAddWished(file, opts);
+  });
+
+subjects
+  .command("upkeep")
+  .description("Open an upkeep run: retire subjects empty at this run and the one before, and print the run's checklist and steps")
+  .option("--json", "output the run as JSON")
+  .action((opts) => {
+    cmdSubjectsUpkeep(opts);
+  });
+
 program
   .command("search <query>")
   .description("BM25-ranked full-text search across the catalog. Returns ranked hits + facet counts for refinement.")
@@ -200,6 +295,7 @@ program
   .option("--topic <list>", "comma-separated GitHub topic prefix filter")
   .option("--status <list>", "comma-separated ingest_status filter (default: ok)")
   .option("--partial <list>", "comma-separated partial_reason filter (e.g. dead_link)")
+  .option("--subject <name|id>", "one set subject: saves with it through a topic word (topic) or an agent tag (agent); unsure tags listed apart")
   .option("--limit <n>", "max results (default 20, cap 100)")
   .option("--json", "output the full envelope as JSON")
   .action((query: string, opts) => {

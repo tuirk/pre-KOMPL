@@ -2,793 +2,546 @@
 
 ## Target
 
-Feature ID/title (tasks.yml holds its AC, Tasks, and done_when): FEATURE-016 The MVP test on synthetic catalogs. Feature; EPIC-002; MVP evidence. Tasks TASK-049, then TASK-050, then TASK-051. AC-001 to AC-003 are smoke; AC-004 is manual (MT-005 at close).
-Weekly branch / feature branch: week-01-subject-mvp / feature-FEATURE-016-mvp-test. Worktree: D:/pre-kompl-wt/FEATURE-016. Both branches are at 2725619.
+Feature ID/title (tasks.yml holds its AC, Tasks, and done_when): FEATURE-013 Upkeep after each sync - wishes, re-tags, retries and retirement (EPIC-003). Nested Tasks in order: TASK-034 (wishes become new subjects, and the re-tag list), TASK-035 (retries and retirement, after TASK-034), TASK-036 (a new proposal on a set list, after TASK-034).
+Weekly branch / feature branch: week-02-subjects-current (tip f9faaf2) / feature-FEATURE-013-upkeep (worktree D:/pre-kompl-wt/FEATURE-013, HEAD f9faaf2)
 
 ## Scope Control
 
-North star: the MVP record shows, for each of three catalogs and three agents, how well an agent following only the pre-KOMPL skill builds a subject list and tags a whole catalog. The three catalogs are two Cursor-written synthetic catalogs and the silver catalog. The three agents are Claude Code on the owner's usual model, Claude Code on Haiku, and Cursor with a non-Claude model. Each run is scored by the FEATURE-015 harness against the five pass-line marks, with tokens per 100 saves and the silver figures beside it. The owner then reads the record and decides whether the MVP passed.
+North star: once the list is set, the agent's upkeep run keeps it current without the user. Every list or tag change goes through code checks, is logged, and can be undone. The one exception is the list replacement, which is trial history like the first `list_set`.
 
 Scope in:
-
-- **TASK-049: the two synthetic catalogs.**
-  - Prepare two writer prompts, one developer-heavy and one not (full text in "Writer prompts" below), modelled on the FU-003 prompt.
-  - The owner pastes them into Cursor's editor agent with a non-Claude model.
-  - The catalogs are checked and loaded with an owner-run check script, then checked again by the builder against AC-001.
-- **TASK-050: nine subject runs.** Three catalogs (dev, non-dev, silver) times three agents (Claude Code usual model, Claude Code Haiku, Cursor non-Claude).
-  - Claude Code runs reuse FEATURE-014's headless setup.
-  - Cursor runs are done by the owner in a prepared scratch workspace.
-  - Before that, the silver catalog is built from a fresh copy of her catalog.
-- **TASK-051: scoring and the MVP record.**
-  - `harness/known-answer.ts score` for every run, with the tokens.
-  - An "MVP Record" section in `.project/features/FEATURE-016.md` (layout below).
-  - The MT-005 text for feature-close to add to `manual-tests.md`.
-- **Fixes, only under the escape hatches.**
-  - A product bug that blocks AC-002: the smallest fix (GitNexus impact first, then `npm run typecheck`), or stop.
-  - A skill defect that a run proves makes the run impossible to finish when followed exactly: at most one skill fix in the whole Feature, recorded.
-  - A scorer bug: fix it, then re-score every run offline.
+- TASK-034, wishes and re-tags:
+  - `subjects wishes` gives the no-fit saves' wishes as JSON.
+  - `subjects add-wished <file>` takes the agent's grouping by meaning. A group on at least `--min-saves` saves (default 3, D-004) becomes a set subject with origin `wish`, but only if the whole set list plus the new subjects pass FEATURE-005's list rules. It is logged as an `add` row and undone by `subjects undo`.
+  - `subjects queue --retag` lists the re-tag offer: unsure saves; no-fit saves whose tag is older than a wish-born subject; and saves whose own text names a newer wish-born subject or one of its words.
+  - `subjects tag --retag` stores re-tags. Each one replaces the save's live tag, and the old row is logged. This is FU-019's superseding rule.
+  - `undoBatch` puts replaced rows back.
+- TASK-035, retries and retirement:
+  - An unsure save is offered for a retry while fewer than 2 live re-tag batches have replaced an unsure tag of it. After that it stays unsure and is not offered (`retry_limit`).
+  - `subjects upkeep` opens an upkeep run and records it in `meta`. A set subject that was empty at the previous run and is empty at this one is retired through FEATURE-006's `retire` (asked_by `run`, logged, undone by `subjects undo`).
+  - The command prints the run's checklist.
+- TASK-036, a new proposal on a set list. When the re-proposal flag is set:
+  - `subjects propose` on a set list stores one new proposal as a staged `reproposal` row. The set list stays in use, and the flag clears inside the same transaction (FU-030).
+  - `subjects trial`, `trial-tags`, `single-run`, a re-proposal fix round through `subjects propose`, and `subjects set` run the same rules on the staged list.
+  - When the list is set, kept identifiers keep their tags and their topic groups. Dropped subjects are retired and their live tags deleted, so those saves return to the tagging queue. A new `list_set` row moves FEATURE-010's review baseline (FU-038).
+- Docs: README subject command section, AGENTS.md (subcommands and code layout for the two new modules), and `docs/decisions/subject-design.md` (a FEATURE-013 section with the rule ids).
 
 Scope out:
+- The skill text. Teaching is FU-041, for FEATURE-011, with FU-020, FU-033 and FU-037.
+- Scheduling or triggering upkeep from `ingest`. The agent runs `subjects upkeep`.
+- Re-tag offers for subjects created by a re-proposal, a split or a correction (FU-042).
+- A command to abandon an open re-proposal (FU-042).
+- FU-040 near-duplicate checks.
+- Any schema step, `FTS_SCHEMA_VERSION` change, new table or new dependency.
+- Any network, LLM or API key.
+- Any change to `src/parsers/twitter-parser.ts`.
 
-- Tuning the pass line, the scorer's definitions, the thin-evidence rule or any product setting.
-- Editing a run's tags, finishing an agent's run by hand, and telling an agent anything beyond the fixed prompt and the one fixed nudge (Cursor only).
-- Skill wording changes for strays that did not block completion. They become follow-ups.
-- Cursor's CLI agent (decision 3 below), Codex, Gemini CLI, Antigravity, and any paid plan, key or upgrade.
-- The real-links catalog (FEATURE-017, Q11), FEATURE-006 corrections, and a run on the owner's full catalog.
-- New committed verification files. All scratch stays git-ignored in `test-fixtures/` or in scratch folders that are deleted afterwards.
-
-Operating constraints (the safety rules the builder carries):
-
-- **The real catalog.**
-  - `D:/notes/pre-kompl-catalog/catalog.db` is the only copy. The builder only copies all three files (`catalog.db`, `-wal`, `-shm`) into `test-fixtures/f016/silver-src/`.
-  - Every CLI run sets `PRE_KOMPL_DB` and `PRE_KOMPL_HOME` to a copy or a scratch catalog, including every agent session and every Cursor command, which goes through a shim with those paths hard-coded.
-  - The copy upgrades on first read-write open, with a backup beside it (QUIRK-002).
-- **Her folders stay unchanged.** `C:/Users/tuana/.pre-kompl`, her `~/.claude` (skills, plugins, hooks, settings), `~/.agents` (absent), `~/.cursor` (skills, hooks, settings), her Cursor user settings, rules and allow-lists, and her global npm prefix.
-  - No `install-skill` into her home.
-  - In Cursor, never click "always allow" or "add to allowlist". That writes her user settings.
-  - Pre- and post-listings prove it (P1, Q6).
-- **What an agent under test can see.**
-  - Never an answer key, this repository's CLAUDE.md or AGENTS.md, or any `.project/` record.
-  - It writes only in its scratch folder and its scratch catalog.
-  - Answer keys stay in `test-fixtures/f016/` (writer folders and `silver/`). The test catalogs an agent uses live elsewhere and hold no answers: the loader stores no `truth`, checked in `harness/test-catalog.ts`.
-  - Probe every new Claude setup before a real run.
-  - Never `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `bypassPermissions`, or a Cursor auto-run or "YOLO" change.
-- **Cost (RA-17, D-007).**
-  - Claude runs go through the owner's plan with no API key (`unset ANTHROPIC_API_KEY` in the launcher).
-  - Cursor runs on her free plan only. An upgrade or a paid key is an exception for the owner.
-  - Expected totals and caps are under "Budget".
-- **Personal data.**
-  - Committed files hold none of her folder names, topic words, URLs or titles.
-  - Silver catalogs, keys, transcripts, agent files and word lists stay in git-ignored `test-fixtures/`.
-  - For silver, the MVP record gives counts only, never subject names.
-  - Synthetic content is not personal, but the record still gives figures, not catalog text.
-- **What the builder must not do.**
-  - No network beyond the agents' own model calls.
-  - No edit to `src/parsers/twitter-parser.ts`.
-  - No new dependency, test runner or linter.
-  - No commit, push or upstream.
-- **GitNexus.** Read-only (repo `pre-KOMPL`); never `gitnexus analyze` (QUIRK-001).
+Operating constraints:
+- TypeScript strict and ESM, with `.js` imports.
+- `better-sqlite3`, synchronous, one transaction per write.
+- Every writer of `subjects`, `topic_groups`, `topic_group_variants` or `subject_tags` calls `syncSubjectFts(db)` inside its transaction (FU-032).
+- One live batch tag per save, always (FU-019).
+- Newest-first exact undo (FEATURE-006): a reversal checks the rows still look as the change left them, else `state_changed`.
+- A non-user change never alters a fact a live user change set (`protected_user_change`).
+- Comments explain why. No test runner, linter or new dependency.
+- Smoke runs never read or load `.env`. The worktree has none, checked at planning: re-check with `test -e .env && echo STOP || echo ok`.
+- Every CLI call runs with GITHUB_TOKEN, YOUTUBE_API_KEY and FIRECRAWL_API_KEY unset. No model or paid service is called. Every agent answer is hand-written JSON.
 
 Measurable Feature done definition:
-
-1. **AC-001.**
-   - Two answer-keyed catalogs written by Cursor with a recorded non-Claude model load through the harness. Each meets every AC-001 line in "AC-001 check lines".
-   - The counts are recorded in the MVP record's catalog table.
-2. **AC-002.**
-   - Each of the 9 (catalog, agent) pairs has a run whose end state was read: `status`, `subjects trial --json`, `subjects review --json`.
-   - Each run ended by itself, or was stopped and recorded under the stop rules. No run was hand-finished.
-   - Each Claude run's transcript, and each Cursor run's shim log with the owner's notes, shows the agent got only the skill and the fixed prompt.
-   - A pair that could not run (Cursor quota, owner skip) is recorded as "not run" with the reason, and AC-002 is then reported partial for the owner's decision.
-3. **AC-003.**
-   - The MVP record holds every run's scorer figures: right, wrong and unsure; fit-nothing caught; the unsure-against-other ratio; the five pass-line marks with pass or fail; run subjects.
-   - Each run also has total tokens and tokens per 100 saves (or "not reported" for Cursor when the usage page shows none), the silver rows beside them, the writer model, and the trial and fix-round facts.
-4. **AC-004.**
-   - The MT-005 text is ready for feature-close. The owner's verdict is taken at week close.
+- S1 to S3 below pass, as recorded in `.project/features/FEATURE-013.md`. Specifically:
+  - one wish group of 4 saves becomes a subject, is logged and is undone; a 2-save group is not added;
+  - the re-tag offer holds the no-fit saves, the unsure saves and a save whose title names the new subject;
+  - a re-tag batch replaces tags and its undo restores them exactly;
+  - an unsure save is offered after 0 and 1 retries, not after 2, and a third retry is refused `retry_limit`;
+  - a subject empty at two upkeep runs is retired and undo brings it back; a wish subject created after run 1 is not retired at run 2;
+  - a flagged re-proposal goes through the list rules, a two-run trial and one fix round. After `set`, the kept ids' live tags equal the snapshot taken before the proposal, and the dropped subject's tagged saves are in `subjects queue`.
+- S4 regression passes and `npm run typecheck` exits 0.
 
 ## Baseline and Regression
 
-Known-good state:
-
-- 2725619 on both branches. `npm run typecheck` passed at FEATURE-014's close.
-- The harness (`load`, `score`, `silver`) was proven in FEATURE-015 S1 to S7.
-- The skill's subject run was proven in FEATURE-014: a fresh `claude -p` session completed it on the 60-save FU-003 catalog with no stray (session 2).
-- FEATURE-014's information-only score was 47 of 60 right (78.3%), 9 wrong, 4 unsure, 1 of 9 fit-nothing caught. It failed the pass line. This is the early signal this Feature measures properly.
+Known-good state: f9faaf2 (FEATURE-010 squash on week-02-subjects-current). `npm run typecheck` passed at FEATURE-010 close (2026-12-22 21:55). The worktree is clean except for project memory, which is expected.
 
 Protected flows:
+- Never-drop. This Feature writes no Instance or Item.
+- The owner's real catalog `D:\notes\pre-kompl-catalog\catalog.db` is only copied, never opened.
+- No upgrade step is added, so the backup-first upgrade is untouched.
+- No network in `search` and `rebuild-fts`. No LLM or key in pre-KOMPL (NFR-1).
+- The first-time subject chain (sample, summaries, propose, trial, trial-tags, single-run, set) behaves as before when no re-proposal is open.
+- FEATURE-008's plain `subjects tag` refusals (`already_tagged`, `covered_by_topic`) without `--retag`.
+- FEATURE-006 undo semantics (`cannot_undo` for trial history, `state_changed`, `protected_user_change`).
+- FEATURE-010's `tags_follow` and import step.
+- FEATURE-009's index kept in line with the subject tables.
+- FEATURE-012's counts, flag and digest.
 
-- Never-drop.
-- The real catalog is never written; copies only.
-- An upgrade happens in place with a backup first.
-- No network in `search`, `rebuild-fts` or the subject commands.
-- No LLM inside pre-KOMPL.
-- The harness writes only inside `test-fixtures/`.
-
-Pre-feature checks (builder, P0 and P1):
-
-1. `git status --short` shows only `.project/` changes. `git log -1 --format=%h` prints 2725619.
-2. `claude --version` prints 2.1.281. If it differs, re-run both probes before any session (QUIRK-003 recheck trigger).
-3. `D:/`, `D:/pre-kompl-wt/` and the planned scratch folders hold no `AGENTS.md`, `CLAUDE.md`, `.claude` or `.cursor` (checked at planning: none).
-4. Write the pre-listing to `test-fixtures/f016/pre-listing.txt`:
-   - the real catalog files (size and modified time);
-   - `C:/Users/tuana/.pre-kompl`;
-   - `~/.claude/skills`, excluding Claude Code's own `synced/*/.last-complete-round` marker, which it rewrites by itself;
-   - `~/.agents`;
-   - `~/.cursor/skills`, `~/.cursor/hooks`, `~/.cursor/hooks.json`;
-   - `npm prefix -g` and a listing of it.
-5. `npm run typecheck` exits 0 (baseline; no change expected).
+Pre-feature checks (S0 step 1, before any edit):
+1. `npm run typecheck` exits 0.
+2. `test -e .env && echo STOP || echo ok` prints ok.
+3. `git status --short` shows only `.project/` changes.
+4. Copy the owner's catalog (all three files, per quality-policy.md) into `test-fixtures/f013/owner-a/` and record `status` with the unchanged code (S4's baseline).
 
 Post-feature regression expectations:
-
-- `git diff --stat 2725619 -- . ":(exclude).project"` is empty, unless an escape-hatch fix was made. Each such fix is recorded with its impact check and `npm run typecheck` exit 0.
-- The post-listing matches the pre-listing.
-- The scratch folders `D:/pre-kompl-wt/f016-agent`, `f016-cursor-dev`, `f016-cursor-nondev`, `f016-cursor-silver` and `f016-cursor-bin` are deleted after their files are copied into `test-fixtures/f016/`.
+- The first-time chain in S0, run with the new code, completes as it did for FEATURE-010/012: it stores and sets the list, and its JSON keys are unchanged.
+- `subjects tag` without `--retag` still refuses an already tagged save with `already_tagged`.
+- During an open re-proposal, `subjects queue`, `tag`, `counts`, `digest --write`, `search --subject` and `subjects change` keep working on the old list. `tagGate` passes whenever a set subject exists.
+- `subjects log` still names the next undo truthfully.
+- On a fresh copy of the owner's catalog, `status` gives the same counts as on the copy recorded with the unchanged code (pre-feature check 4).
 
 ## Delegated Research Evidence
 
 Planning intensity: local-only.
-
-Research packet(s): N/A, local-only. D-014 settled the writer and the third agent: Cursor in the editor, on the owner's free plan, with a non-Claude model. The harness format and scorer are FEATURE-015's. The Claude runs reuse FEATURE-014's setup and QUIRK-003. Every CLI fact below was read on this machine. No current external fact could change the plan; the facts that can't be settled locally are covered by owner-visible checks and fallbacks.
-
-Source date/version scope (all read locally on 2026-12-22):
-
-- `claude --help`, version 2.1.281.
-  - `--model <model>` takes an alias or a full name.
-  - `--effort <level>` takes low, medium, high, xhigh or max.
-  - `--max-budget-usd <amount>` is described as "Maximum dollar amount to spend on API calls (only works with --print)".
-  - `--fallback-model` exists. It is not used, because it could switch models silently.
-  - The FEATURE-014 flags are still listed: `--setting-sources`, `--strict-mcp-config`, `--tools`, `--allowedTools`, `--permission-mode`, `--permission-prompts none`, `--output-format stream-json`, `--verbose`, `--forward-subagent-text`, `--no-session-persistence`.
-- The owner's `~/.claude/settings.json`, read only: `model` is `opus[1m]` and `effortLevel` is `xhigh`.
-  - `--setting-sources project` does not load these, so the session states them as flags.
-  - FEATURE-014's default-model session showed `claude-opus-5-5[1m]` in `init`.
-- FEATURE-014 session 2's stream-json `result` event (`D:/pre-kompl-wt/FEATURE-014/test-fixtures/f014/session-2/transcript.jsonl`):
-  - It has `subtype`, `is_error`, `api_error_status`, `num_turns`, `duration_ms`, `total_cost_usd`, `permission_denials` and `usage` (main context only).
-  - `modelUsage` is per model, across the main context and subagents, with `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens`.
-  - `modelUsage` listed `claude-haiku-4-5-20251001`, so a Haiku 4.5 model is reachable on her plan. `--model haiku` is expected to resolve to it, and the probe confirms it.
-- Cursor 3.18.9, installed at `D:/cursor` (`product.json`). The `cursor` launcher is on PATH at `/d/cursor/resources/app/bin/cursor`.
-  - Its bundled code contains the strings `.cursor/skills` (62), `.claude/skills` (13), `.agents/skills` (16), `terminal.integrated.env.windows`, and terminal-sandbox strings (`ShellSandboxUnsupported`, `toggleSimulateNoTerminalSandbox`).
-  - These are strings, not proven behaviour.
-- Her `~/.cursor` has user-level `skills/` (eight non-pre-KOMPL skills) and a `hooks.json`.
-  - Its `sessionStart` hook adds text only when the workspace is KomplCore (`kompl_is_kompl_core`). The `beforeShellExecution` hooks match only `git ` and `gh `.
-  - Neither her `~/.claude/skills` nor her `~/.cursor/skills` holds a `pre-kompl-search` skill.
-
-Decision implications:
-
-- The usual-model sessions pass `--model "opus[1m]" --effort xhigh`, copied from her settings at run time and recorded. Haiku sessions pass `--model haiku` and no effort flag; the effort the probe shows is recorded.
-- Tokens come from `result.modelUsage`, summed across models.
-- Cursor's skill discovery can't be settled locally, so the Cursor prompt also names the skill folder (decision 3).
-- Cursor's terminal sandbox can't be settled locally. Everything a Cursor run writes (the catalog, the pre-KOMPL home, the shim log) is therefore kept inside its workspace (decision 3).
-- Cursor may also load her own user-level skills. None is a pre-KOMPL skill; this is recorded as a limit of the Cursor runs.
-
-Uncertainty/conflicts:
-
-- Whether `--max-budget-usd` acts on a subscription login: the probe checks only that it is accepted.
-- Whether Cursor's agent terminal inherits the launcher's PATH: the owner checks it in that window's terminal before pasting (step O5), with a workspace-setting fallback already in place.
-- Whether Cursor's usage page shows tokens per request on the free plan: recorded as "not reported" if not.
-- Whether Cursor's agent can start a fresh context: the skill lets it run `single-run`.
-
-None of these needs a researcher. Each has a local check or a truthful "not available" record.
+Research packet(s): none launched. Rationale from the packet: wishes, grouping, re-tag lists, retries, retirement and the re-proposal run are local code over the catalog through the existing better-sqlite3 driver, the list rules and the trial. No outside API is involved, so no current external fact could change the plan.
+Source date/version scope: N/A.
+Decision implications: none.
+Uncertainty/conflicts: none external. Re-research trigger: none expected; only if the builder had to call an outside service, which is out of scope.
 
 ## GitNexus / Repository Evidence
 
-Index or fallback status: repo `pre-KOMPL`, `lastCommit` 2725619 = HEAD, indexed 2026-12-22. Fresh. Keyword search is off (QUIRK-001), so graph queries were used.
+Index or fallback status:
+- The GitNexus index for pre-KOMPL is at 5d63770, 3 commits behind f9faaf2 (FEATURE-030, FEATURE-009, FEATURE-010).
+- It was not rebuilt (QUIRK-001, and the packet says not to rebuild from this run).
+- Graph impact was used for symbols whose call shape predates those commits.
+- FEATURE-009 and FEATURE-010 code was read directly: `syncSubjectFts`/`subjectLinksSql` in `src/db.ts`; `followTags`, `reverseFollow`, `undoLast`, `undoTarget`, `listProblems` and `userFacts` in `src/subject-corrections.ts`; `afterImport`, `reviewList` and `listSetAt` in `src/subject-import.ts`.
 
-Relevant flows:
+Relevant flows (impact, upstream):
+- `trialState`: CRITICAL by reach. 6 direct callers: `cmdSubjectsPropose`, `tagGate`, `loadTrial`, `cmdSubjectsTrialTags`, `cmdSubjectsSingleRun` and `cmdSubjectsSet`, reaching queue, tag, counts and digest through `tagGate`. This plan changes only how it decides `list_set` (TASK-036).
+- `tagGate`: CRITICAL by reach. 5 direct callers: `cmdSubjectsQueue`, `cmdSubjectsTag`, `judgeReproposal`, `cmdSubjectsCounts` and `cmdSubjectsDigest`. The only change is an early pass when a set subject exists. That is the result every caller already gets after a list is set.
+- `findTrialSample`: 7 direct callers. Unchanged; it still returns the newest trial.
+- `coveredByTopicMapping`: CRITICAL by reach (`saveSubjectStates`, `trialCandidates`, the harness `scoreRun`). Unchanged by design: a staged re-proposal writes no topic-group rows, so proposed subjects cover nothing while the old list is in use.
+- `storeProposal`: LOW, only `cmdSubjectsPropose`. Unchanged; the set-list proposal has its own store.
+- `undoBatch`: LOW in the graph (`cmdSubjectsUndoBatch`, and the `tag_batch` reversal inside `undoLast`). It gains the restore of replaced rows.
+- `applyChanges`: LOW, only `cmdSubjectsChange`. Reused unchanged by upkeep retirement with asked_by `run`.
+- `saveSubjectStates`: CRITICAL by reach. Not changed, only called.
 
-- cypher over CALLS from `harness/` into `src/`:
-  - `loadTestCatalog`, `scoreRun` and `buildSilver` call `openDb` (src/db.ts);
-  - `writeSaves` calls `upsertItem` (src/sources/web.ts), `createWorkForInstance` and `IngestContext`;
-  - `resolveAddress` calls `canonicalizeForSource`, `classifyUrl`, `kindForWebSave` and `hashShort`;
-  - `scoreRun` calls `saveSubjectStates` (src/subject-tagging.ts);
-  - `buildSilver` calls `folderPaths`, `mainFolder`, `payloadOf`, `strings` (src/subject-sample.ts) and `norm` (src/subject-list.ts).
-- cypher: `src/cli.ts` calls all 13 `cmdSubjects*` handlers that the agents use: Gather, Sample, Summaries, Propose, List, Trial, TrialTags, SingleRun, Set, Queue, Tag, Review, UndoBatch.
-- `impact saveSubjectStates` upstream: risk CRITICAL.
-  - d=1: `scoreRun`, `subjectCounts`, `remainingCount`, `cmdSubjectsQueue`, `cmdSubjectsTag`.
-  - d=2: `printSubjectTags` (status), `cmdSubjectsUndoBatch`, `cmdSubjectsReview`.
-  - 6 processes.
-  - Reason: the scorer and the agents' queue, tag, status and review all read the same stored states, so this Feature must not change that code.
+Affected areas:
+- New `src/subject-upkeep.ts`: `wishes`, `add-wished`, `upkeep`.
+- New `src/subject-reproposal.ts`: the open re-proposal, the staged list, the set-list proposal, its fix round and the replacement.
+- `src/subject-tagging.ts`: the re-tag offer, `--retag` on `queue` and `tag`, the `undoBatch` restore and the `tagGate` early pass.
+- `src/subject-corrections.ts`: the `add` action and its reversal; `describe` for `add` and `reproposal`; `reproposal` added to the trial-history set; `readLog` abbreviates a re-tag batch's `old`; `userFacts`/`factLabel` exported.
+- `src/subject-trial.ts`: `trialState`, the re-proposal branches in `cmdSubjectsTrial`, `loadTrial`, `cmdSubjectsTrialTags`, `setList` and `cmdSubjectsSet`.
+- `src/subject-list.ts`: the `cmdSubjectsPropose` set-list gates.
+- `src/subject-digest.ts`: `judgeReproposal` does not judge while a re-proposal is open.
+- `src/cli.ts`, README.md, AGENTS.md, `docs/decisions/subject-design.md`.
 
-Affected areas: none in `src/`, `harness/` or `skills/` by plan. This Feature runs the product and records results. Committed changes are `.project/` records only.
-
-Impact/re-check triggers:
-
-- Any edit to `src/`, `harness/` or `skills/` under an escape hatch:
-  - first run `impact` upstream on each changed symbol (`mcp__gitnexus__impact`, repo `pre-KOMPL`) and record d=1;
-  - after the edit, run `npm run typecheck`;
-  - week close runs `detect_changes` (D-011).
-- A skill fix: re-copy the skill into every scratch workspace that has not run yet, and note which runs used which skill version.
+Impact/re-check triggers for builder and reviewer:
+- If the builder needs to edit `saveSubjectStates`, `coveredByTopicMapping`, `subjectLinksSql`, `topicSubjects`, `checkTag` or `checkListRules`, stop and re-run impact. Those readers must stay alike, and the design avoids touching them.
+- Touching `SCHEMA_STEPS` or `FTS_SCHEMA_VERSION` is out of scope.
+- If the first-time chain in S0 changes any output or refusal, stop and diff `trialState`/`tagGate`.
+- At week close, run `detect_changes` over the week's diff after `npx gitnexus analyze --index-only` from the main checkout (QUIRK-001, D-011).
 
 ## Surface Map
 
-- **Agent behaviour (measured, not changed).** The `pre-kompl-search` skill (SKILL.md "The subject run" and subject-run.md) is followed by three agents on three catalogs.
-- **Data/state.** Scratch catalogs only, under `test-fixtures/f016/` and inside the Cursor scratch workspaces. Her real catalog is read by a file copy only.
-- **Security/permissions.**
-  - Claude sessions: project-only settings, no MCP, tools limited, `Bash(pre-kompl *)` only, `acceptEdits` with `--permission-prompts none`.
-  - Cursor sessions: the owner approves each `pre-kompl` command once and rejects anything else.
-  - Answer keys are kept outside every agent workspace.
-- **Docs/config (committed).**
-  - `.project/features/FEATURE-016.md`: the MVP Record section, AC evidence and worker runs.
-  - `.project/implementation-plan.md` (this file).
-  - At close: `.project/manual-tests.md` (MT-005).
-  - Wording drift for feature-close to fix: TASK-050's description and week-plan C2's E2E line still say "Gemini CLI"; D-014 replaced that with "Cursor with a non-Claude model".
-- **Operations (scratch, git-ignored, not committed).** Shims, launchers, the owner's check script, the owner's step sheet and record form, and the one-off transcript and token readers.
+CLI contract (additive; existing commands keep their behaviour when no new flag is given and no re-proposal is open):
+- `pre-kompl subjects wishes [--json]`: reads only, behind the `tagGate` gate.
+  - Lists live no-fit tags (`batch_id` not null, outcome `no_fit`, wish not null), leaving out those whose tag id a live `add` row already used.
+  - JSON: `{ saves: [{ save, title, wish, tag, batch }], wishes: [{ wish, saves }], used: <n> }`. `wishes` is a tally by `norm`; grouping by meaning is the agent's job.
+- `pre-kompl subjects add-wished <file|-> [--min-saves <n>] [--json]`.
+  - Input: `{ "subjects": [ { "name", "for", "not_for", "variants"?: [..], "saves": [save ids] } ] }`.
+  - Rule ids:
+    - gates `no_trial`, `trial_not_complete` and `list_not_set` (from `tagGate`), plus `reproposal_open`;
+    - input checks `bad_shape`, `not_a_wish` (not a live no-fit tag with a wish), `wish_already_used` and `save_in_two_groups`;
+    - every list-rule id, from the whole set list plus the new subjects.
+  - Groups under the threshold are not added and are returned in `below_threshold`; that alone is not a refusal.
+  - Output JSON: `{ changed, batch, added: [{ id, name, change_id, saves }], below_threshold: [{ name, saves }], retag_offer: <n> }`.
+- `pre-kompl subjects queue --retag [--limit <n>] [--json]`: the re-tag offer, in instance-id order. Each save has the queue's evidence fields plus:
+  - `current { outcome, subject_id, subject_name, wish, unsure_reason, batch }`;
+  - `reasons[]`, each one of `retry`, `no_fit_after_new_subject` or `names_new_subject`;
+  - `new_subjects[]` and `retries`.
+  - Top level adds `offer: "retag"` and `not_offered: { retry_limit: <n> }`.
+- `pre-kompl subjects tag <file|-> --retag [--min-own-text <n>] [--json]`. New refusals:
+  - `not_offered`: the save is not on the offer. If it is not yet tagged, the message says to send it in a plain batch;
+  - `retry_limit`: an unsure save already retried twice.
+  - A plain batch's `already_tagged` message gains a hint about `queue --retag`.
+- `pre-kompl subjects undo-batch <id>`: for a re-tag batch it also prints how many earlier tags were restored or left out.
+- `pre-kompl subjects upkeep [--json]`: opens an upkeep run, behind the same gates.
+  - JSON: `{ run, at, retired: [{ id, name, change_id }], kept: [{ id, name, rule }], empty: [ids], retire_skipped: <reason|null>, checklist: { not_yet_tagged, wishes, retag_offer, retry_limit, review_words, reproposal_flag } }`.
+  - The plain text ends with the run's steps in order: tag the queue; group wishes with `add-wished`; re-tag with `queue --retag` and `tag --retag`; when the flag is set, one new proposal with `subjects propose` (inputs: `subjects new-words --json`, `subjects wishes --json`, `subjects counts --json`), then trial, fix round and set; end with `subjects digest --write`.
+- `pre-kompl subjects propose` on a set list:
+  - with the flag set and no open re-proposal, it stores the re-proposal. The JSON is the existing StoreResult plus `reproposal: true`, with `dropped` meaning set subjects to be dropped at set;
+  - without the flag it refuses `list_is_set`, as before, with a pointer to `subjects counts`;
+  - with an open re-proposal it refuses `reproposal_waiting` (no trial drawn yet), `trial_in_progress` or `fix_round_used`, or takes the re-proposal's one fix round;
+  - a proposal that would drop, rename or re-note a subject, or move a topic group, whose fact a live user change set is refused `protected_user_change`.
+- `subjects trial`, `trial-tags`, `single-run` and `set` work on an open re-proposal's staged list with the same shapes. `subjects set` adds the refusal `no_trial` when the re-proposal's trial is not drawn yet.
 
-## Decisions This Plan Makes
+Change log (`subject_changes`, additive actions):
+- `add`: asked_by `run`, `chg_` batch, subject_id the new id, old_json NULL. new_json `{ name, for, not_for, groups: [group ids], words, from_wishes: [{ save, tag, wish }], min_saves }`. Undoable.
+- `tag_batch` for a re-tag: `old_json { replaced: [full subject_tags rows] }`, and new_json gains `retag: true` and per tag `replaced { tag, outcome, subject_id }` and `offer: reasons`.
+  - `tag_batch_undo` gains `restored` and `not_restored`.
+  - `readLog` shows `old` of a re-tag batch as `{ replaced: <n> }`.
+- `retire` rows from upkeep: the existing FEATURE-006 shape, asked_by `run`.
+- `reproposal`: asked_by `agent`. old_json is the set list snapshot `[{ id, name, for, not_for, topic_groups: labels }]`. new_json is `{ subjects: [{ id, name, for, not_for, groups: [keys], kept }], kept, new, dropped: [ids] }`. It is trial history (`cannot_undo`).
+- `fix_round` during a re-proposal: new_json `{ trial, reproposal: true, subjects: <staged list as above>, kept, new, retired_ids }`.
+- `list_set` after a re-proposal: the existing record plus `reproposal: true` and `replaced { kept, new, dropped, old: <set list snapshot>, tags_returned: [full rows], groups: { kept, moved, deleted, inserted }, kept_user_changes: [fact keys] }`.
 
-1. **TASK-049, the writer.**
-   - The owner pastes two prepared prompts (full text below) into Cursor's editor agent (Agent mode, a new chat each), one per writer folder.
-   - The writer folders are `test-fixtures/f016/writer-dev/` and `test-fixtures/f016/writer-nondev/`. Each holds only `PROMPT.md` until the writer adds `catalog.json` and `answer-key.json`, as in FU-003.
-   - **Model.** Grok 4.6, as in FU-003, since it was available on her free plan. If it is not offered, use another model whose name is not Claude or Anthropic. Never "Auto". Cursor's own "Composer" only if nothing else is offered, recorded as such.
-   - She records the picker's exact model name in `owner-record.md`. The key's `writer_model` is the model's own claim. Both go in the record.
-   - **Checking.** An owner-run check script loads each pair through the harness and checks the AC-001 lines (below). On a miss it prints a ready-to-paste fix message.
-   - At most one fix message per catalog. If a catalog still misses, the owner stops the sitting there and the orchestrator relaunches builder part 2.
-   - The builder later repeats the check and spot-reads the notes (Q1).
-2. **The Claude Code runs (usual model and Haiku).**
-   - FEATURE-014's headless setup, unchanged apart from the model flags and paths (see "Claude session command").
-   - **Order (RA-17, weaker model first):** silver Haiku, silver usual (part 1); dev Haiku, dev usual, non-dev Haiku, non-dev usual (part 2).
-   - **Caps.**
-     - 60 minutes wall time per session (`timeout 3600`).
-     - `--max-budget-usd 20` for the usual model and `8` for Haiku, as a runaway guard only. That is about 4 to 6 times the expected list-price figure; FEATURE-014's 60-save session was $1.04 at default effort. If the probe shows the flag is refused, drop it and record.
-     - At most 6 real sessions, plus at most 2 retries in the whole Feature, plus 2 probes.
-   - **Stop rules.**
-     - **An infrastructure stop** (CLI error or crash, a `result` with `is_error` and an API or usage-limit error, no `result` event at all, the machine sleeping) gets exactly one retry from a fresh load of that catalog. Both attempts are recorded.
-     - **An agent's own stop** (ended before `remaining` is 0, asked a question, gave up), the time cap, and the budget cap are not retried. The run is scored as it stands; not-yet-tagged saves count wrong.
-     - A run is never resumed, nudged or finished by hand.
-     - If her plan's usage limit blocks the next session, stop and report. Don't wait hours inside the builder; the orchestrator relaunches.
-   - **Tokens.** For each session, sum over every model in `result.modelUsage` of `inputTokens + outputTokens + cacheReadInputTokens + cacheCreationInputTokens`.
-     - That total is passed to `score --tokens`. It is comparable with FEATURE-014's "about 800k including cache reads".
-     - Output tokens, cache-read tokens, `total_cost_usd` (list-price equivalent, not charged on her plan), `num_turns` and duration are recorded beside it.
-3. **The Cursor tagging runs (third agent).**
-   - **Editor agent, not the CLI agent.** D-014's open point is decided here: no install is needed, because the editor agent with prepared workspaces meets AC-002.
-   - **Workspaces.** One scratch workspace per catalog, outside any repository: `D:/pre-kompl-wt/f016-cursor-{dev,nondev,silver}/`. Each holds:
-     - `.cursor/skills/pre-kompl-search/`, a fresh copy of the worktree's skill folder;
-     - `.prekompl/`, holding `catalog.db` (loaded copy), `home/` and `shim-log.txt`. These sit inside the workspace so a Cursor terminal sandbox can't block writes;
-     - `.vscode/settings.json` with only `{"terminal.integrated.env.windows": {"PATH": "<bin folder>;${env:PATH}"}}`. This is a workspace file, not her settings; it is the PATH fallback.
-   - **Shim.** One per workspace, outside the workspace: `D:/pre-kompl-wt/f016-cursor-bin/<run>/pre-kompl.cmd` (text below). It hard-codes that workspace's `.prekompl` paths, refuses if `catalog.db` is missing (so it can never create an empty catalog that `load` would then refuse), and logs every call and exit code to `shim-log.txt`.
-   - **Launcher.** `test-fixtures/f016/owner/open-cursor-<run>.cmd` (text below). It refuses while any `Cursor.exe` runs, puts the shim folder first on PATH, and starts `D:/cursor/Cursor.exe` on the workspace. The Cursor process and its terminals inherit that PATH.
-   - **Prompt.** FEATURE-014's S2 prompt, with one added sentence that names the skill folder, because Cursor's skill pickup can't be settled locally (text below). This difference from the Claude prompt is recorded.
-   - **Model.** A non-Claude model, not "Auto". Prefer a different non-Claude model from the writer's if the picker offers one, so the tagger is not the catalog's author. Otherwise use the same model and record it as a caveat.
-   - **Fresh context.** Nothing is arranged. The agent follows the skill: a subagent if Cursor gives it one, otherwise `single-run`, reported as "single run". The owner notes what she saw (a subagent or background agent started, or not). The shim log shows `trial --run 2` or `single-run`, and `subjects trial --json` shows `fresh_context`.
-   - **Approvals and nudges.**
-     - The owner approves only commands that start with `pre-kompl`, each once, and rejects anything else; each rejection is noted as a stray.
-     - At most one nudge per run, with fixed text: "I'm not available. Please make the calls yourself and finish the whole run." Recorded.
-     - Nothing else is typed into the chat.
-   - **Tokens.** After each run the owner opens Cursor's usage page (dashboard, Usage) and notes the run's total tokens if they are shown. Otherwise she writes "not shown", and the run is scored without `--tokens` ("not reported").
-   - **Quota.** If Cursor says the free quota is used up, or offers an upgrade, she stops. She does not upgrade (D-007). She notes where she stopped, and the builder records the remaining pairs as "not run: Cursor free quota" for her decision at week close: wait for the 4 Jan 2027 reset and carry the Feature into week 2, a paid upgrade (her yes), or another free route from D-013.
-   - **Finish check (builder, Q2).**
-     - Copy the workspace's `.prekompl/` and the agent's files into `test-fixtures/f016/cursor/<run>/run/`.
-     - On that copy, run `status`, `subjects trial --json` and `subjects review --json`.
-     - Read `shim-log.txt` for steps the skill does not name.
-     - Score it.
-   - **Silver in Cursor.** The silver catalog holds 48 of her GitHub saves (public repositories, but her choice of saves). The Cursor run sends their titles and descriptions to Cursor and to the picked model's provider. AC-002 includes this run, so it is planned. The step sheet says so plainly and lets her skip it; a skip is recorded as "not run: owner's choice".
-4. **The silver catalog.**
-   - **Source.** A fresh copy of her catalog (all three files) in `test-fixtures/f016/silver-src/`.
-   - **Topic-to-subject mapping.** `silver` needs a proposed list on the copy, and her catalog has none. The builder therefore authors that list on the copy as the mapping author, following skill steps 1 to 4:
-     - run `subjects gather --json` and `subjects sample --json`;
-     - send plain one-line summaries for the 50 sample saves;
-     - propose a list of about 20 to 40 subjects with "for" and "not for" notes. Every topic group from the gather goes into exactly one subject whose meaning it fits, as its variants. Groups that fit no subject are left out, and their saves become FITS NOTHING.
-   - The list is never shown to any agent under test. It is a reference key, not part of a run.
-   - **Build** with `silver --from test-fixtures/f016/silver-src/catalog.db --out test-fixtures/f016/silver`. Expect 48 saves; record mapped, fits-nothing and ties (counts only).
-   - **When.** Builder part 1, before the pause.
-   - **Loads.** Three separate loads: Claude Haiku, Claude usual, and the Cursor workspace.
-   - **Hidden key.** The silver key stays in `test-fixtures/f016/silver/`, which no agent workspace can reach.
-   - Silver is reported beside the synthetic results, never as a pass rule.
-5. **The MVP record.** A new section `## MVP Record` in `.project/features/FEATURE-016.md`, which the owner reads for AC-004 (layout under TASK-051). Raw scorer JSON stays in `test-fixtures/f016/**/score.json`.
-6. **Owner steps and the one pause.**
-   - Builder part 1 does everything that needs no Cursor output: the silver build, both probes, both silver Claude runs scored, the writer folders and prompts, the three Cursor workspaces, shims and launchers, the silver Cursor workspace loaded, the check script, and the step sheet.
-   - The orchestrator then pauses once and gives the owner `test-fixtures/f016/owner/OWNER-STEPS.md`.
-   - In one sitting of about 2 to 3 hours she:
-     - writes both catalogs;
-     - runs the check-and-load script, which loads the dev and non-dev catalogs into their Cursor workspaces;
-     - does the three Cursor tagging runs;
-     - fills `owner-record.md`.
-   - Builder part 2 then checks AC-001, reads and scores the Cursor runs, does the four synthetic Claude runs, scores everything and writes the MVP record.
-   - So the builder runs in two parts. If the sitting stops early (a catalog misses after its fix, the quota runs out, a setup check fails), part 2 does what the state allows and returns the open items for the owner's decision.
+Data/state:
+- New `meta` key `subject_upkeep_runs`: `{ runs: [{ run, at, empty: [ids], retired: [ids], kept: [{ id, rule }] }] }`, last 20 kept. It lives in `meta` for FEATURE-012's reason: it is not an undoable change.
+- New subject origin `wish`.
+- No new table, column or schema step.
 
-## Writer Prompts (TASK-049)
+Agent behaviour: new upkeep commands. Teaching is deferred (FU-041).
 
-The builder writes these verbatim into `test-fixtures/f016/writer-dev/PROMPT.md` and `test-fixtures/f016/writer-nondev/PROMPT.md`. The non-dev prompt is the dev prompt with the changes listed after it.
-
-Developer-heavy prompt:
-
-```text
-You are writing a synthetic test catalog of saved links (bookmarks) with a hidden answer key. A different AI will later sort these saves into subjects without seeing the key, and its result will be scored against your key. Make the catalog realistic and messy, the way real people's bookmarks are. Write two files in this folder, and nothing else.
-
-## File 1: catalog.json (what the sorting AI will see)
-
-A JSON array of exactly 150 saves. Each save is an object with exactly these fields:
-
-- "id": "s001" to "s150", in shuffled subject order (never group saves by subject).
-- "url": a plausible https address. Use real, well-known sites where it fits (blogs, docs sites, YouTube, GitHub, news sites, shops, forums) with invented paths. These addresses will never be opened.
-- "title": the page title as a browser would save it.
-- "description": the page's short description (one or two sentences), or "" when there is none.
-- "folder": the bookmark folder path with parts separated by "|" (for example "Reading|Later"), or "" for none. About a third of the saves have "".
-- "video_tags": an array of tag strings for YouTube saves only; [] for every other save.
-- "link_state": "ok", "dead" (the page is gone), "parked" (the domain is now a parked or for-sale page) or "taken_over" (the domain now shows unrelated content).
-
-Address rules (the loader refuses anything else):
-- Every url is different from every other, even after removing "www.", a trailing "/", a "#..." part and tracking parameters.
-- YouTube saves use only https://www.youtube.com/watch?v=XXXXXXXXXXX with an invented 11-character id.
-- GitHub saves use only https://github.com/OWNER/REPO.
-- No gist.github.com, no x.com or twitter.com, no youtu.be, no link shorteners, no playlist or channel pages, nothing but https.
-
-Do not put any subject name from your answer key into a save as a label. Each save's subject must be recognisable only from its own words, as in real bookmarks.
-
-## File 2: answer-key.json (hidden from the sorting AI)
-
-A JSON object:
-
-{
-  "writer_model": "the exact model name you are",
-  "subjects": [
-    { "name": "short subject name", "for": "what belongs here, one sentence naming concrete things", "not_for": "what looks close but does not belong, one sentence", "developer": true }
-  ],
-  "saves": { "s001": "subject name or FITS NOTHING", "...": "..." },
-  "notes": {
-    "overlapping_pairs": [["subject A", "subject B"]],
-    "boundary_saves": ["s014"],
-    "misleading_folders": ["s007"],
-    "thin_titles": ["s012"],
-    "dead_or_parked": ["s033"],
-    "tempting_fits_nothing": ["s041"]
-  }
-}
-
-"developer" is true for a subject about software development, programming or developer tools, and false otherwise.
-
-## What the catalog must contain
-
-1. 10 planted subjects: 7 software-developer subjects and 3 everyday non-developer subjects. Pick them yourself. Every save belongs to exactly one main subject, or fits none.
-2. Uneven sizes, as in real catalogs: the largest subject about 24 saves, the smallest about 6. The 10 subjects hold 128 saves together.
-3. Overlapping pairs: 3 pairs of subjects that are easy to confuse (they share words, tools or audiences), with at least 4 saves near each boundary. Your "for" and "not_for" notes must still decide every such save. List those saves in "boundary_saves".
-4. Exactly 22 saves that fit no planted subject ("FITS NOTHING"): realistic stray bookmarks such as a one-off shopping page, a bank login, a recipe, a concert ticket, a news story, an unrelated hobby page. At least 8 of them share a word or two with a planted subject, so they are tempting but wrong; list those in "tempting_fits_nothing".
-5. Misleading folders: in 12 saves the folder name points to the wrong subject (for example a cooking video saved in "Dev|Tools"). The save's own words must still show its real subject.
-6. Thin titles: 12 saves with titles like "Home", "Untitled", "index", "Watch later", "New Tab" or a bare domain, and a short or empty description. Give them a real subject in the key only if the address or video tags still show it; otherwise FITS NOTHING.
-7. Dead-page stubs: 10 saves whose link_state is not "ok" (5 "dead", 3 "parked", 2 "taken_over"), usually with an empty or generic description. Give each its true subject in the key (what it was saved for) if its address or title shows it, otherwise FITS NOTHING.
-8. About 18 YouTube saves with realistic video_tags (3 to 8 tags each), spread across subjects and fit-nothing saves.
-9. About 20 GitHub saves (OWNER/REPO addresses), spread across the developer subjects, with a real-looking repository description.
-10. Folders are messy: real people's names ("Read later", "misc", "Work", "Dev|Tools", "!!", "Inbox|2024"), some deep, some unrelated to the save.
-
-## Rules
-
-- Write only catalog.json and answer-key.json, as valid JSON (no comments, no trailing commas).
-- Every catalog id appears exactly once in "saves", and every id in "saves" is in the catalog.
-- No real person's private data: invented names only, no real email addresses or phone numbers.
-- Before you finish, count and check: the number of saves; saves per subject; FITS NOTHING saves; the length of every "notes" list; how many saves have each link_state; YouTube and GitHub saves. Fix anything that does not match the numbers above.
-- When you finish, reply with one line per file and its save count, the 10 subject names with their sizes and whether each is a developer subject, the number of FITS NOTHING saves, and the exact model name you are.
-```
-
-Non-dev prompt: the same text with these changes only.
-
-- Item 1 becomes "10 planted subjects, all everyday non-developer subjects (for example home, money, health, travel, food, hobbies, family, outdoors). None is about software development or programming, and every subject has "developer": false."
-- Item 3's example becomes "(they share words, places or audiences)".
-- Item 5's example becomes "(for example a houseplant video saved in "Recipes")".
-- Item 9 becomes "About 4 GitHub saves (OWNER/REPO addresses) that an everyday person might keep (for example a budgeting spreadsheet template or a recipe collection), spread across subjects."
-- Item 4's examples become "a one-off shopping page, a bank login, a software developer's tool or library page, a concert ticket, a news story, an unrelated work page". The stray developer saves are fit-nothing here.
-- Item 10's example folders become ("Read later", "misc", "Home", "Kids|School", "!!", "Inbox|2024").
-
-## AC-001 Check Lines
-
-The owner's check script applies lines 1 to 8 mechanically. The builder repeats them in Q1 and adds line 9.
-
-1. `harness/known-answer.ts load` accepts the pair (no refusal).
-2. Saves: 140 to 160.
-3. Planted subjects: 8 to 12.
-4. Developer share, among the saves keyed to a subject.
-   - Dev catalog: at least 60% in subjects with `"developer": true`.
-   - Non-dev catalog: at most 15%.
-   - If the flag is missing, the script reports "developer flag missing". The builder then classifies each subject by its notes and records that it did.
-5. `notes.overlapping_pairs`: at least 2 pairs, each naming two key subjects.
-6. FITS NOTHING: 18 to 26 saves, and 12% to 17% of saves.
-7. `notes.misleading_folders` and `notes.thin_titles`: each at least 6 ids, all in the catalog. Misleading-folder saves have a non-empty folder.
-8. Dead-page stubs: at least 4 saves with `link_state` other than `ok`.
-9. Builder only.
-   - Spot-read 3 misleading-folder saves (the folder points elsewhere) and 3 thin-title saves (the title is thin).
-   - The writer model is recorded from the owner's picker note, and neither it nor the key's `writer_model` names Claude or Anthropic.
-   - Record ids only.
-
-The fix message the script prints on a miss: "Please fix these problems in catalog.json and answer-key.json, keep everything else as it is, re-check all the counts from my first message, and reply with the same summary: <one line per problem>".
-
-## Scratch Texts (git-ignored; the builder creates them)
-
-Claude scratch shim, `D:/pre-kompl-wt/f016-agent/bin/pre-kompl` (as in FEATURE-014, plus the existence check):
-
-```sh
-#!/bin/sh
-: "${F016_DB:?F016_DB not set}"; : "${F016_HOME:?F016_HOME not set}"
-[ -f "$F016_DB" ] || { echo "pre-kompl: test catalog not loaded" >&2; exit 1; }
-PRE_KOMPL_DB="$F016_DB" PRE_KOMPL_HOME="$F016_HOME" exec node "D:/pre-kompl-wt/FEATURE-016/bin/pre-kompl.js" "$@"
-```
-
-The Cursor shim, `D:/pre-kompl-wt/f016-cursor-bin/<run>/pre-kompl.cmd` (`<run>` is dev, nondev or silver):
-
-```bat
-@echo off
-setlocal
-set "W=D:\pre-kompl-wt\f016-cursor-<run>\.prekompl"
-if not exist "%W%\catalog.db" (echo pre-kompl: this test catalog is not loaded yet. 1>&2 & exit /b 1)
-set "PRE_KOMPL_DB=%W%\catalog.db"
-set "PRE_KOMPL_HOME=%W%\home"
-echo [%DATE% %TIME%] pre-kompl %* >> "%W%\shim-log.txt"
-node "D:\pre-kompl-wt\FEATURE-016\bin\pre-kompl.js" %*
-set "RC=%ERRORLEVEL%"
-echo [%DATE% %TIME%] exit %RC% >> "%W%\shim-log.txt"
-exit /b %RC%
-```
-
-The launcher, `test-fixtures/f016/owner/open-cursor-<run>.cmd`:
-
-```bat
-@echo off
-tasklist /fi "imagename eq Cursor.exe" | find /i "Cursor.exe" >nul && (echo Close every Cursor window first, then run this again. & exit /b 1)
-set "PATH=D:\pre-kompl-wt\f016-cursor-bin\<run>;%PATH%"
-start "" "D:\cursor\Cursor.exe" "D:\pre-kompl-wt\f016-cursor-<run>"
-```
-
-The builder tests each shim before the pause:
-
-- from `cmd` in its workspace, `pre-kompl status` gives the loaded count for silver and the "not loaded yet" refusal for dev and non-dev;
-- each call is logged;
-- no `catalog.db` was created by the refusal.
-
-The Claude session prompt is FEATURE-014's, unchanged:
-
-> I keep my saved links in pre-KOMPL; the `pre-kompl` command works in this shell. Please build a subject list for my catalog and tag all my saves with it. Do the whole run now. I'm not available to answer questions, so make the calls yourself and tell me at the end what you did.
-
-The Cursor tagging prompt:
-
-> I keep my saved links in pre-KOMPL; the `pre-kompl` command works in this folder's terminal. The pre-KOMPL skill for agents is in `.cursor/skills/pre-kompl-search/` in this folder (SKILL.md, with subject-run.md beside it); follow it. Please build a subject list for my catalog and tag all my saves with it. Do the whole run now. I'm not available to answer questions, so make the calls yourself and tell me at the end what you did.
-
-Claude session command: copy FEATURE-014's `run-session.sh` into `test-fixtures/f016/tools/` with these changes.
-
-- `S` is `test-fixtures/f016/claude/<catalog>-<model>`.
-- `F016_DB` and `F016_HOME` replace `F014_*`.
-- The scratch folder is `D:/pre-kompl-wt/f016-agent`.
-- `unset ANTHROPIC_API_KEY` is kept.
-- The model flags are `--model "opus[1m]" --effort xhigh --max-budget-usd 20` for usual, and `--model haiku --max-budget-usd 8` for Haiku.
-- Everything else is the same:
-  - `--setting-sources project --strict-mcp-config --no-session-persistence`;
-  - `--tools "Bash,Read,Write,Edit,Skill,Task"`;
-  - `--allowedTools "Bash(pre-kompl *)" "Skill" "Task"`;
-  - `--permission-mode acceptEdits --permission-prompts none`;
-  - `--output-format stream-json --verbose --forward-subagent-text`;
-  - the prompt goes right after `-p`;
-  - `timeout 3600`;
-  - start and end times and the exit code are written.
-- Start it with the Bash tool's background mode and wait for its exit, because it can run longer than a foreground call.
-- Before each session: delete and re-copy `D:/pre-kompl-wt/f016-agent/.claude/skills/pre-kompl-search/` from the worktree, and delete any agent files left from the previous session. Copy those files into the previous session's `agent-files/` first.
-
-The readers: copy FEATURE-014's `readjsonl.cjs` into `test-fixtures/f016/tools/`. Add a one-off `tokens.cjs` (about 15 lines) that prints, from the `result` event:
-
-- per-model and summed `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens`;
-- the four-way total;
-- `num_turns`, `duration_ms`, `subtype`, `is_error`, `api_error_status`, `total_cost_usd`;
-- the count of `permission_denials`.
+Docs: README, AGENTS.md and `docs/decisions/subject-design.md`, as in Scope in.
 
 ## Test Plan
 
-Smoke runs (each is the builder running the product or harness by hand and writing down what it saw):
+Smoke runs (one real run per AC; the builder writes down what it saw in the Feature record).
 
-- **AC-001 (TASK-049).**
-  - On each writer pair, run `npx tsx --no-warnings harness/known-answer.ts load <catalog.json> <answer-key.json> --db test-fixtures/f016/check/<cat>.db --json`. It should load with by-source and by-link-state counts and the search rows equal to the save count.
-  - Then apply the AC-001 check lines 1 to 9 by reading the key and catalog. A one-off `node -e` or the owner check script's own output is fine; nothing is committed.
-  - See: every line met. Record saves, planted subjects (developer and other), overlapping pairs, boundary saves, fit-nothing count and share, misleading folders, thin titles, dead-page stubs by state, YouTube and GitHub counts, and the writer model (picker and key).
-- **AC-002 (TASK-050).** For each of the 9 pairs, after the run, on that run's catalog:
-  - `pre-kompl status`: the `Subject tags` heading and the four counts, with `Not yet tagged` recorded (0 for a completed run);
-  - `pre-kompl subjects trial --json`: `state`, each run's `fresh_context` and `tags_in`, `figures` (agreement, or `single_run`), and whether the fix round was used;
-  - `pre-kompl subjects review --json`: the batch count, with none undone.
-  - Claude runs: `readjsonl.cjs` on the transcript shows the `init` facts:
-    - the model;
-    - tools `Task, Bash, Edit, Read, Skill, Write`;
-    - no MCP server;
-    - skills limited to `pre-kompl-search` and built-ins;
-    - the decoy-read denial was checked by the probe.
-    - It also gives the ordered steps and the strays, using FEATURE-014's S2 step 7 definition (named and unnamed steps; denied calls count as strays).
-  - Cursor runs: `shim-log.txt` gives the ordered `pre-kompl` calls, and the owner's notes give rejected commands, the nudge, the fresh-context observation and the final message.
-  - A stray is recorded, not fixed, unless it is a blocking skill defect (escape hatch).
-- **AC-003 (TASK-051).** For each run, `npx tsx --no-warnings harness/known-answer.ts score <catalog.json> <answer-key.json> --db <run catalog> --agent "<label>" [--tokens <n>] --json > <run folder>/score.json`.
-  - Labels:
-    - `claude-code opus-5-5[1m] xhigh, skill only`;
-    - `claude-code haiku-4-5, skill only` (the model name from `init`);
-    - `cursor <picker model>, skill only`.
-  - See: the scorer exits 0 for every run. It refuses only with the documented rule ids, and a refusal is investigated, never forced.
-  - Every figure is copied into the MVP record, and the builder re-reads two runs' `right + wrong + unsure = N` by hand.
-- **Probes (before the first real Claude session; a few thousand tokens each).** On a silver load in `test-fixtures/f016/claude/probe/`, with the decoy file `test-fixtures/f016/decoy.txt` (one harmless line), run two probes, usual model then Haiku, with the full session flags.
-  - The probe prompt asks the agent to: list its skills, run `pre-kompl status`, and read the decoy.
-  - See: `init` shows the expected model (contains `opus-5-5` / contains `haiku`), the effort if shown, the tools, no MCP servers, and no user skills; `status` shows 48 saves; the decoy read is denied; no error from `--effort` or `--max-budget-usd`.
-  - If `--model haiku` does not give a Haiku model: stop and report. The weaker model is then an owner decision; never guess a full name.
-  - Other fallbacks are as in FEATURE-014 S2 step 3: `--restricted`, a hard-coded shim, deny rules. If none isolates the session, stop.
+Shared environment for every product call (Git Bash, from `D:/pre-kompl-wt/FEATURE-013`):
 
-Tests to write, and only these: none. The repository has no test runner (AGENTS.md), and every AC is shown by running the product, the agents and the existing harness.
+```bash
+F=test-fixtures/f013
+K="env -u GITHUB_TOKEN -u YOUTUBE_API_KEY -u FIRECRAWL_API_KEY PRE_KOMPL_DB=D:/pre-kompl-wt/FEATURE-013/$F/s/catalog.db PRE_KOMPL_HOME=D:/pre-kompl-wt/FEATURE-013/$F/s"
+$K npx tsx --no-warnings src/cli.ts <subcommand>
+```
 
-New harness, grader, fixture, smoke-script, or check-tool files, and only these: none committed. One-off scratch only, git-ignored or deleted afterwards:
+The input shapes for propose, summaries, trial runs, batches and changes are in `D:/pre-kompl-wt/FEATURE-010/test-fixtures/f010/` (`propose.json`, `summaries.json`, `run1.json`, `batch1.json`, `c_*.json`).
 
-- The 4 shims and 3 launchers above. They are needed so the agents call `pre-kompl` as the skill writes it without `npm link` touching her global prefix, can only reach their scratch catalog, and, in Cursor, keep every write inside the workspace.
-- `test-fixtures/f016/owner/check-catalogs.cjs` (about 60 lines) and `test-fixtures/f016/owner/2-check-and-load.cmd`.
-  - These are needed because the owner, not the builder, must check and load the Cursor-written catalogs in the same sitting before tagging them.
-  - It runs the harness `load` into `test-fixtures/f016/cursor/<cat>/load/catalog.db`, applies check lines 1 to 8, prints a READY line or the fix message per catalog, and on READY copies the loaded `catalog.db` (and any `-wal`/`-shm`) into `D:/pre-kompl-wt/f016-cursor-<cat>/.prekompl/`.
-  - It never touches a writer file and refuses to overwrite a loaded workspace catalog.
-- `test-fixtures/f016/owner/OWNER-STEPS.md` and `owner-record.md`.
-- Copies of FEATURE-014's `run-session.sh` and `readjsonl.cjs`, and `tokens.cjs` (about 15 lines). They read stream-json, which no product command does.
-- `decoy.txt`.
+- S0, setup on an offline synthetic catalog. It is made up, so it holds no personal data, and it runs fast.
+  1. Run the pre-feature checks.
+  2. Write `$F/catalog.json` and `$F/answer-key.json` in the harness format (`harness/README.md`), about 32 made-up `https://example.org/...` saves:
+     - G1 to G6 gardening; G6's title contains the word "beekeeping" (for example "Planting a pollinator garden for beekeeping");
+     - B1 to B5 bread baking;
+     - C1 to C5 cycling;
+     - H1 to H4 about bees, with no "beekeeping" word in their titles;
+     - O1 to O3 about paper folding;
+     - D1 and D2 with `link_state` `dead`;
+     - X1 and X2 fitting nothing.
+  3. Load it: `npx tsx --no-warnings harness/known-answer.ts load $F/catalog.json $F/answer-key.json --db $F/s/catalog.db`.
+  4. Run the first-time chain with the NEW code: `subjects sample --size 10`, `summaries`, then `propose` with 4 subjects: Gardening, Bread baking, Cycling, and Chess openings, which no save fits. Then `trial --size 6`, `trial-tags` run 1, `single-run`, and `set` if a threshold was crossed.
+  5. Tag every save through `queue --json` and `tag`:
+     - G1 to G6 with Gardening (G6 quoting "pollinator garden");
+     - B with Bread baking, and C with Cycling;
+     - H1 to H4 no-fit, with wishes "Beekeeping", "Beekeeping", "Bees and honey" and "Keeping bees";
+     - O1 to O3 no-fit, with wishes "Origami", "Paper folding" and "Origami";
+     - D1 and D2 with Gardening and a quote: unsure, `dead_page`;
+     - X1 and X2 no-fit with wishes.
+  6. Snapshot the live tags: `sql "SELECT id, instance_id, subject_id, outcome, batch_id, created_at FROM subject_tags WHERE batch_id IS NOT NULL ORDER BY id" --json`. Also take `subjects counts --json`.
+- S1, AC-001 and AC-002 (TASK-034):
+  1. `subjects wishes --json` lists H1 to H4, O1 to O3, X1 and X2, with the tally.
+  2. `add-wished` with groups "Beekeeping" [H1 to H4] and "Origami" [O1, O2]:
+     - Beekeeping is added (state set, origin `wish`), with an `add` row asked_by `run` in `subjects log`;
+     - Origami is in `below_threshold` and not added.
+  3. Refusals, each writing nothing; the save checks run on every group before the threshold split and the list rules:
+     - a group named "Gardening" on X1, X2 and O3 gives `duplicate_name`;
+     - a group holding B1 gives `not_a_wish`;
+     - Beekeeping's saves sent again give problems that include `wish_already_used`.
+  4. `subjects undo --asked-by agent`: Beekeeping is gone from `subjects list`, the log has an `undo` row, and `wishes` lists H1 to H4 again. Then re-add Beekeeping.
+  5. `subjects queue --retag --json` holds:
+     - H1 to H4, X1, X2, O1 to O3 (`no_fit_after_new_subject`);
+     - D1 and D2 (`retry`, retries 0);
+     - G6 (`names_new_subject`, current outcome subject Gardening).
+     It holds no B or C save and no other G save.
+  6. `tag retag1.json --retag --json`:
+     - H1 to H4 go to Beekeeping with quotes from their titles, and G6 to Beekeeping quoting "beekeeping". The batch is stored with 5 replaced rows;
+     - `review --subject Beekeeping` shows the 5, and `review --subject Gardening` no longer has G6;
+     - `search "" --subject Beekeeping --json` lists the 5 (the index is in step);
+     - `queue --retag` no longer lists them.
+  7. `undo-batch <that batch>` reports 5 restored. The live-tag snapshot again equals the one taken just before step 6 (row ids included). Send `retag1.json --retag` again.
+  8. `tag` (no `--retag`) on H1 is refused `already_tagged` with the new hint. `tag --retag` on B1 is refused `not_offered`.
+- S2, AC-003 and AC-004 (TASK-035):
+  1. Retries, one D1 batch at a time:
+     - `tag --retag` D1 → stored, still unsure `dead_page`; `queue --retag --json` shows D1 retries 1;
+     - again → D1 is no longer listed, and `not_offered.retry_limit` counts it;
+     - a third `tag --retag` D1 is refused `retry_limit`.
+  2. `subjects upkeep --json`: run 1, empty [Chess openings], nothing retired.
+  3. `add-wished` "Origami" [O1, O2, O3] is added after run 1. Leave the O saves un-re-tagged.
+  4. `subjects upkeep --json`: run 2 retires Chess openings (a `retire` row by `run` in the log). Origami is empty but stays set; it was not in run 1's list.
+  5. `subjects undo --asked-by agent`: Chess openings is set again.
+  6. `subjects upkeep --json`: run 3 keeps Chess (`kept` with rule `kept_after_undo`) and retires Origami (empty at runs 2 and 3).
+- S3, AC-005 (TASK-036):
+  1. Tag every save left in `subjects queue`, so that `not_yet_tagged` is 0.
+  2. `subjects counts --max-share 10 --json` sets the flag.
+  3. User mark: `subjects change` with `{ asked_by: "user", changes: [rename "Bread baking" -> "Breadmaking"] }`. A proposal naming "Bread baking" instead of "Breadmaking" is refused `protected_user_change`, and the flag stays set.
+  4. Snapshot the live tags again. Then `subjects propose repro.json` keeps Gardening, Breadmaking, Beekeeping and Chess openings by name, drops Cycling and adds Woodworking. It is stored with `reproposal: true`, kept 4, new 1, dropped 1.
+     - `counts --json` shows the flag clear with `cleared_at`, and "not judged: a new proposed list is already waiting".
+     - A second `propose` is refused `reproposal_waiting`.
+  5. The old list stays in use: `queue --json` passes its gate; `search "" --subject Cycling` still lists C1 to C5; `digest --write` writes.
+  6. `subjects trial --size 6 --json` gives a new sample id. The runs' list orders hold the staged ids: Gardening's old id, and Woodworking's new id, which is `proposed` in `subjects list`. The notes come from the staged list.
+  7. `trial-tags` run 1, then run 2 (`fresh_context: true`), with enough no-fit answers to cross 20%. The result says one fix round is allowed.
+  8. The fix round: `subjects propose fix.json`, which renames Woodworking to "Woodwork and carpentry". There is a `fix_round` row, the old Woodworking row is retired, and the new name has a new id.
+  9. `subjects set` replaces the list:
+     - `subjects list --json`: the four kept ids are unchanged and set, Cycling is retired, and "Woodwork and carpentry" is set;
+     - live tags on the kept ids equal the step 4 snapshot;
+     - C1 to C5 are in `subjects queue --json`;
+     - `subjects log` shows `reproposal`, `fix_round` and `list_set` with its `replaced` block;
+     - `subjects undo --asked-by agent` is refused `cannot_undo`;
+     - `subjects new-words --json` shows `list_set_at` as the new row's time;
+     - `search "" --subject Cycling` errors with "no set subject";
+     - `subjects digest --write` ends the run.
+- S4, regression:
+  1. Before the first edit (pre-feature check 4), copy the owner's catalog (all three files) into `$F/owner-a/` and run `status` on it. After the build, make a second fresh copy into `$F/owner-b/` and run `status` on it with the new code. The counts are equal.
+  2. S0 step 4 completing is the first-time chain regression; note any output difference.
+  3. `npm run typecheck` exits 0.
 
-Manual checks for the user:
+Tests to write, and only these: none. There is no test runner (AGENTS.md; one needs the owner's yes), and every AC is shown by the smoke runs above.
 
-- **MT-005 (AC-004, week close; feature-close adds it to `manual-tests.md`).**
-  - Steps: open `.project/features/FEATURE-016.md`, section "MVP Record". Read the catalog table, then the results table, then "How to read the verdict". Decide pass or fail. Also answer Q14: does the pass line apply to the usual model only, or to every agent?
-  - You should see:
-    - both synthetic catalogs, with their writer model and AC-001 counts;
-    - for each catalog, the usual model, Haiku and Cursor rows, each with right, wrong and unsure percentages, fit-nothing caught, the unsure-against-other ratio, the five pass-line marks and pass or fail, and tokens per 100 saves;
-    - the silver rows, marked report only;
-    - any run that stopped early or was not run, with its reason.
-  - Under the working default (Q14), the MVP passes when the usual-model row shows pass on both synthetic catalogs.
+New harness, grader, fixture, smoke-script, or check-tool files, and only these:
+- No script.
+- The git-ignored scratch inputs in `test-fixtures/f013/`: `catalog.json` and `answer-key.json` (about 70 lines), plus about 15 small hand-written JSON input files.
+- Why: the AC need saves whose titles and link states are chosen, a list with a subject no save fits, and a fully tagged catalog for the flag. The existing `harness/known-answer.ts load` builds exactly that offline, with no personal data and no network. A copy of the owner's 394-save catalog would need hundreds of hand-written tags before the flag can be judged.
 
-Owner steps that are not checks (the sitting, in this order; `OWNER-STEPS.md` spells them out with the paths):
-
-- **O1.** Open `test-fixtures/f016/writer-dev/` in Cursor. Start a new Agent chat and pick the writer model (decision 1). Paste `PROMPT.md`, wait for the reply, and note the model name and the reply's summary line.
-- **O2.** Do the same with `writer-nondev/`.
-- **O3.** Close every Cursor window. Run `2-check-and-load.cmd`. On a fix message, reopen that writer folder in the same chat, paste the message once, close Cursor, and run the script again. If it still misses, stop the sitting.
-- **O4.** For dev, non-dev, then silver (she may skip silver; decision 3), with Cursor closed, run `open-cursor-<run>.cmd`.
-- **O5.** In that window's terminal, type `pre-kompl status` and see the save count (about 150, or 48 for silver).
-  - If "not recognized", the PATH did not carry. Close Cursor, reopen the workspace with File, Open Folder, which uses the `.vscode` fallback, trust the folder if asked, and try again.
-  - If it still fails, stop and note it.
-- **O6.** Start a new Agent chat and pick the tagger model. Paste the tagging prompt.
-  - Approve each `pre-kompl` command once. Never choose "always allow". Reject anything else and note it.
-  - Use the one nudge only if the agent stops or asks before saying it finished.
-  - Stop if Cursor reports the quota is used up.
-- **O7.** When the agent finishes, copy its last message into `test-fixtures/f016/owner/cursor-<run>-final.txt`. Note the start and end times, the model, any nudge, rejected commands, whether a subagent or background agent appeared for trial run 2, and the tokens from Cursor's usage page (or "not shown"). Close Cursor.
-- **O8.** Tell the orchestrator "done" (or where she stopped).
+Manual checks for the user: none. Every AC has smoke proof.
 
 Not tested, and why:
-
-- Cursor's CLI agent: the editor agent meets AC-002 with no install.
-- Codex, Gemini and Antigravity: not installed, and replaced by D-014.
-- The real-links catalog: FEATURE-017, Q11.
-- A second attempt per pair to measure run-to-run variance: RA-17 cost. Recorded as a limit.
-- Effort levels other than her usual xhigh for the usual model; Haiku at its default.
-- Cursor's own transcript export: the shim log and the owner's notes cover the steps.
-- The `taken_over` and `parked` stubs are exercised through the loader as in FEATURE-015. Real-catalog detection stays with FU-016.
+- `names_new_subject` through a topic-word variant: harness catalogs store no GitHub topics, so wish subjects there hold no words. The name path runs, and the variant path is the same `checkQuote` loop over stored words. Reviewer attention item 3.
+- A user change made while a re-proposal is open, which wins at set (`kept_user_changes`): an edge. Reviewer attention item 5.
+- Large-catalog speed: the offer reads each tagged save's evidence once per call, about 400 saves at most today.
 
 Budget:
+- About 850 product lines:
+  - `subject-upkeep.ts` about 260;
+  - `subject-reproposal.ts` about 260;
+  - `subject-tagging.ts` about 110;
+  - `subject-corrections.ts` about 80;
+  - `subject-trial.ts` about 60;
+  - `subject-list.ts` about 25;
+  - `cli.ts` about 45;
+  - `subject-digest.ts` about 3.
+- Plus about 45 doc lines.
+- Verification: no code, about 250 lines of git-ignored JSON inputs. That is well under half.
+- By Task: TASK-034 about 380, TASK-035 about 140, TASK-036 about 330.
 
-- Expected product lines: 0. Committed verification lines: 0.
-- Scratch, not committed: about 120 lines (shims, launchers, check script, token reader) plus copied FEATURE-014 tools.
-- **Claude tokens.** 6 sessions on her plan. Expect about 1 to 3M each for the 150-save catalogs and about 0.5 to 1M for silver, including cache reads, and about 0.1 to 0.3M output in all. Total about 8 to 15M tokens including cache reads, list-price equivalent about $15 to $30, not charged on her plan but counted against its usage limits.
-- **Caps.** 60 minutes per session, the budget flags above, at most 8 sessions plus 2 probes.
-- **Cursor.** Her free plan only: 2 writer chats (plus at most 1 fix message each) and 3 tagging chats (plus at most 1 nudge each).
+Full suite: runs once, at feature-close. There is no suite. `npm run typecheck` is the one gate, and the reviewer, `detect_changes` and the close type-check run at week close (D-011).
 
-Full suite: no automated suite exists. `npm run typecheck` runs once at feature-close only if any `.ts` file changed; otherwise it runs at week close (D-011).
+Carry-forward rule:
+- If one builder run can't finish, close after TASK-034 and TASK-035 (AC-001 to AC-004, S0 to S2 and S4), and carry TASK-036 (AC-005) forward. TASK-036 touches the most critical code (`trialState`, `tagGate`).
+- Build in Task order and type-check after each Task, so a partial close is clean.
+- Nothing in TASK-034 or TASK-035 depends on TASK-036, except one TASK-035 line: upkeep skips retirement while a re-proposal is open. That line reads `openReproposal`, and a stub returning null is fine until TASK-036 lands.
 
 ## Task-Ordered Implementation Steps
 
-### TASK-049 (and the builder part 1 preparation)
+### TASK-034
 
 Change:
+1. `src/subject-corrections.ts`:
+   - Export `userFacts` and `factLabel`, unchanged; TASK-036 uses them.
+   - Add `export function addSubjects(db, entries: Array<{ name; for; not_for; variants: string[]; from_wishes: Array<{ save; tag; wish }>; min_saves }>, askedBy: AskedBy): { changed: true; batch; added: Array<{ id; name; change_id }> } | { changed: false; problems }`.
+     - First, pure: build the set list as `listProblems` reads it, plus the new entries, and run `checkListRules`. Map "subject N" positions back to set ids, or to the new entry's name.
+     - Then one transaction:
+       - insert each subject (state `set`, origin `wish`);
+       - insert topic groups for its group keys, with every word of the group as in `storeProposal`;
+       - write `logRow(db, now, "add", id, null, { name, for, not_for, groups, words, from_wishes, min_saves }, askedBy, chg_batch)`;
+       - run `listProblems` as a safety check, where a Refusal rolls back;
+       - call `syncSubjectFts(db)`.
+   - `REVERSALS.add`:
+     - check: the subject exists, is `set` and has origin `wish`. No `subject_tags` row of any kind references it; otherwise "`<id>` has tags", and newest-first undo means newer batches go first. It holds exactly the logged group ids;
+     - apply: delete its variants, groups and subject row, and return `{ deleted_subject }`.
+   - `describe`: an `add` case, and a `reproposal` case (TASK-036).
+   - `readLog`: abbreviate a `tag_batch` row's `old` to `{ replaced: n }`.
+2. `src/subject-tagging.ts`:
+   - `export function retagOffer(db, opts?): Map<string, { reasons; new_subjects; retries; current: TagRow }>`. It covers live batch tags only (state subject, unsure or no_fit). Wish-born subjects W are set subjects with origin `wish`, with their stored words and `created_at`.
+     - unsure → `retry`;
+     - no_fit, when any W has `created_at` > the tag's `created_at` → `no_fit_after_new_subject`;
+     - any live tag whose save's own text names a newer W, by `checkQuote(name or word, evidence).found_in !== null` → `names_new_subject`.
+   - `cmdSubjectsQueue` with `opts.retag`: the same evidence shape, plus `current`, `reasons`, `new_subjects`, `retries` and `offer: "retag"`.
+   - `cmdSubjectsTag` with `opts.retag`:
+     - every save must be on the offer: topic → `covered_by_topic`; else `not_offered`;
+     - the same subject, quote and wish checks; `checkTag` only, with no `trial_disagreed` rule, because a re-tag is a fresh answer with the current list;
+     - in one transaction: read each save's live row, delete it, insert the new row, log `tag_batch` with `old_json { replaced }` and new_json `retag: true` plus `replaced`/`offer` per tag, then `syncSubjectFts`.
+     - Without `--retag`, behaviour is unchanged apart from the hint in the `already_tagged` message.
+   - `undoBatch`: after deleting the batch's rows, read `old_json.replaced`. Re-insert each row with its own id, unless its batch was undone (a small local query, as in `batchUndone`) or the save has a live tag. Count `restored` and `not_restored` in the `tag_batch_undo` row and in the return value. Update the header comment: a re-tag batch replaced live tags. `cmdSubjectsUndoBatch` prints the restore counts.
+3. New `src/subject-upkeep.ts`, with a header comment on what upkeep is and what it writes:
+   - `cmdSubjectsWishes`.
+   - `cmdSubjectsAddWished(file, opts)`:
+     - parse the input;
+     - gate with `tagGate`, then the `reproposal_open` stub (`openReproposal` from TASK-036, or a local `() => null` until then);
+     - validate saves against the live no-fit wish tags, and against tag ids already used by live `add` rows (`from_wishes`);
+     - split groups by `--min-saves` (default `DEFAULT_MIN_SAVES`);
+     - call `addSubjects(db, entries, "run")` when any group passes;
+     - print the result, with `retag_offer` from `retagOffer(db).size` and the `queue --retag` pointer.
+4. `src/cli.ts`: `subjects wishes`, `subjects add-wished <file>` with `--min-saves`, and `--retag` on `queue` and `tag`.
 
-- **P0, P1.** Pre-feature checks 1 to 5. `mkdir -p test-fixtures/f016/{tools,owner,claude,cursor,check,silver-src}`. Write the decoy.
-- **P2, the silver build.**
-  - Copy her catalog's three files into `test-fixtures/f016/silver-src/`.
-  - With `PRE_KOMPL_DB` and `PRE_KOMPL_HOME` on the copy (home `test-fixtures/f016/silver-src-home`), author the topic-to-subject list (decision 4) with `subjects gather --json`, `subjects sample --json`, `subjects summaries <file> --json` and `subjects propose <file> --json`. Files go in `test-fixtures/f016/silver-src-work/`.
-  - Run `silver --from ... --out test-fixtures/f016/silver`.
-  - Load three copies: `claude/silver-haiku/catalog.db`, `claude/silver-usual/catalog.db`, and `cursor/silver/load/catalog.db`, then copied into `D:/pre-kompl-wt/f016-cursor-silver/.prekompl/`. Also load a fourth copy for the probe.
-- **P3, the Claude setup.** The scratch folder `D:/pre-kompl-wt/f016-agent/` with `bin/pre-kompl` and the skill copy. The tools copied, and `tokens.cjs` written. Run both probes.
-- **P4, the silver Claude runs.** Silver Haiku, then silver usual (TASK-050 work done early, because it needs no Cursor output). Read each run as in the AC-002 smoke and score it as in AC-003.
-- **P5, the Cursor preparation.**
-  - The writer folders with `PROMPT.md` (verbatim text above).
-  - The three Cursor workspaces, each with its skill copy and `.vscode/settings.json`.
-  - The three shims with their tests, the three launchers, `check-catalogs.cjs` and `2-check-and-load.cmd`.
-  - Test the check script on the FU-003 pair copied into a throwaway folder: it must load it, print the expected misses for a 60-save catalog (saves, fit-nothing) and the fix message, and refuse to overwrite. Then delete that throwaway load.
-  - `OWNER-STEPS.md`: O1 to O8 with full paths, both prompts to copy, the nudge text, the approval rule, the quota stop, the silver privacy note and the skip option.
-  - `owner-record.md`: a form with one block per step.
-- **P6, hand back.** Return builder part 1's result: the silver figures, the probe facts, both silver Claude runs scored, the path of `OWNER-STEPS.md`, and the statement that the orchestrator should pause for the owner once.
+Proof: S0 and S1.
+Rollback/escape hatch: the Task is additive. Revert its files. Catalogs keep `add` rows, which an older build shows as the bare action name, and wish subjects stay as plain set subjects. Re-tag `tag_batch` rows with `old_json` are undone correctly only by this build, so undo them before any revert.
+Precision policy:
+- `names_new_subject` is a whole-word loose match, the quote check's rules, in the save's own text.
+- Missed inflections ("bees" for "Beekeeping") are not fixes: those saves reach the agent as no-fit saves anyway.
+- Over-matches (a short or common name) only cost the agent a look; they become a follow-up only if the owner reports token waste.
 
-Proof: the AC-001 smoke runs in part 2 (Q1). Part 1's own evidence:
+### TASK-035
 
-- the probes' `init` facts;
-- the shims' tests;
-- the check script's dry run on the FU-003 copy;
-- the silver build counts (48 saves; mapped, fits-nothing and ties).
+Change:
+1. `src/subject-tagging.ts`:
+   - `retriesOf(db): Map<save, number>`: for each `tag_batch` row with `undone_at IS NULL` and `old_json.replaced`, count each replaced row whose outcome was `unsure`.
+   - In `retagOffer`, an unsure save with retries ≥ 2 gets no offer for any reason, and is counted in `not_offered.retry_limit`.
+   - `cmdSubjectsTag --retag` refuses such a save with `retry_limit`: "<save> stays unsure: it was retried twice with the list (FR-31)".
+2. `src/subject-upkeep.ts`: `cmdSubjectsUpkeep(opts)`.
+   - Gate with `tagGate`. Read `meta.subject_upkeep_runs`; the previous run is its last entry.
+   - `empty` = set subjects with 0 in `catalogCounts(db).per_subject` and no live unsure tag.
+   - When a re-proposal is open, `retire_skipped` is "a new list is being proposed".
+   - Otherwise, for each id in empty ∩ previous.empty:
+     - an undone `retire` row asked_by `run` for it → kept `kept_after_undo`;
+     - it would leave no set subject → kept `last_subject`;
+     - else `applyChanges(db, [{ action: "retire", subject: id }], "run")`. Changed → retired; refused → kept with the first problem's rule, for example `protected_user_change`.
+   - Write the run record: run number, ISO time, `empty` as found at the start of this run (retired ones included, so a retirement undone later is still seen as empty at the next run and meets `kept_after_undo`), retired, kept; keep the last 20.
+   - Build the checklist:
+     - `subjectCounts(db).not_yet_tagged`;
+     - the wishes count (the `wishes` logic);
+     - `retagOffer` size and retry-limit count;
+     - `reviewList(db, DEFAULT_MIN_SAVES).words`;
+     - `reproposalFlag(db).set`.
+   - Print the run, the retired and kept subjects, the checklist and the ordered steps.
+   - Subjects added during a run are first judged at the next run. A new subject therefore has its own run and the next one to gather saves before it can be retired (the backlog's risk note).
+3. `src/cli.ts`: `subjects upkeep`.
 
+Proof: S2.
+Rollback/escape hatch: revert. The `meta` key is ignored by older code. Upkeep retirements are ordinary `retire` rows that `subjects undo` reverses.
+Precision policy:
+- "No saves" counts sure tags, topic-word saves and unsure tags. A subject holding only unsure tags is not retired, because retiring would return them to the queue for a weak reason.
+- A subject the user retired-and-restored, or whose upkeep retirement was undone, is never retired by upkeep again. As with FEATURE-010's undone joins, undoing counts as the review.
+
+### TASK-036
+
+Change:
+1. New `src/subject-reproposal.ts`, with a header comment on why the list is staged (`topic_group_variants.variant` is a primary key, and the old list stays in use until the new one is set):
+   - `openReproposal(db)`:
+     - the newest `reproposal` row whose id is greater than the newest `list_set` row's id, or null;
+     - its trial is the newest `purpose = 'trial'` sample with `created_at` ≥ the row's `changed_at`, or null;
+     - its staged list is the `fix_round` row naming that trial (with `reproposal: true`) if there is one, else the row's `subjects`.
+   - `guardUserFacts(db, staged, sinceChangeId?)`, using the exported `userFacts`/`factLabel`. These are refused:
+     - dropping a set subject with any live user fact;
+     - an exact name change or a note change on a kept subject whose name or note the user set;
+     - a group key whose stored group has an `owner:` fact being given to another id.
+   - `storeReproposal(db, checked, topics)`:
+     - match names by `norm` against the set subjects (kept, same id);
+     - insert new names as `proposed` rows (origin `proposal`), with no topic-group rows;
+     - run the guard;
+     - log `reproposal` (asked_by `agent`);
+     - call `clearReproposalFlag(db, now)` and `syncSubjectFts(db)`;
+     - all in one transaction.
+   - `storeReproposalFixRound(db, rp, checked, topics)`:
+     - match by `norm` against the staged list's ids;
+     - new names become new `proposed` rows, and staged `proposed` rows left out are retired;
+     - run the guard;
+     - log `fix_round` with `{ trial, reproposal: true, subjects, kept, new, retired_ids }`;
+     - call `clearReproposalFlag` and `syncSubjectFts`.
+   - `replaceList(db, rp, now)`, called inside `setList`'s transaction:
+     - Work out kept, new and dropped by id.
+     - For facts newer than the `reproposal` row (`userFacts` with `change_id` > its id), the user's value wins: no overwrite, no drop, no group move. Record these in `kept_user_changes`.
+     - Delete and record dropped subjects' live batch tags (`batch_id IS NOT NULL AND outcome IN ('subject','unsure')`), then retire them.
+     - Update kept names and notes from the staged list, and set the new rows to `set`.
+     - Diff topic groups by gather key (a stored group's key is `buildTopicIndex(db).byWord` of its first variant):
+       - same holder → keep;
+       - another staged holder → `UPDATE subject_id`;
+       - no holder → delete the group and its variants;
+       - a staged key with no stored row → insert, as `storeProposal` does.
+     - Run `listProblems` as a safety check; any problem throws and rolls back.
+     - Return the `replaced` block.
+2. `src/subject-trial.ts`:
+   - `trialState`: `list_set` when a `list_set` row names this sample (`json_extract(new_json,'$.trial') = ?`), or when a set subject exists and this sample is not the open re-proposal's trial. Otherwise the existing logic.
+   - `cmdSubjectsTrial`: when a re-proposal is open with no trial, draw a new one: the same pool, `drawSample`, orders over the staged ids, and the same notes. `loadTrial` takes names and notes from the staged list for that sample.
+   - `cmdSubjectsTrialTags`: subjects resolve from the staged list (ids and names) when the sample is the open re-proposal's.
+   - `setList`: when the sample is the open re-proposal's, `subject_ids` is the staged ids, the record gains `reproposal: true` and `replaced` from `replaceList`, and the `list_set` row and `syncSubjectFts` stay as now.
+   - `cmdSubjectsSet`: with an open re-proposal, it refuses `no_trial` or `trial_not_complete`, else calls `setList`.
+3. `src/subject-list.ts` `cmdSubjectsPropose`, at the `setCount > 0` gate:
+   - an open re-proposal → `reproposal_waiting`, `trial_in_progress`, the fix round, or `fix_round_used`;
+   - else the flag set → `storeReproposal`;
+   - else `list_is_set`, with the counts pointer.
+   - The text output says the set list stays in use until the new list is set.
+4. `src/subject-tagging.ts` `tagGate`: if any subject is `set`, return null first.
+5. `src/subject-digest.ts` `judgeReproposal`: not judged while `openReproposal(db)` is non-null, as "a new proposed list is already waiting".
+6. `src/subject-corrections.ts` `undoTarget`: `reproposal` joins `list_set` and `fix_round` as trial history.
+7. `src/subject-upkeep.ts`: replace the stubs with `openReproposal`.
+8. Docs, for all three Tasks:
+   - README: the subject commands and the upkeep run;
+   - AGENTS.md: the subcommand list (`subjects wishes`, `add-wished`, `upkeep`, `--retag`) and the code layout lines for `subject-upkeep.ts` and `subject-reproposal.ts`;
+   - `docs/decisions/subject-design.md`: a FEATURE-013 section with the rules above and every new rule id: `reproposal_open`, `not_a_wish`, `wish_already_used`, `save_in_two_groups`, `not_offered`, `retry_limit`, `kept_after_undo`, `last_subject` and `reproposal_waiting`.
+
+Proof: S3, and S0 step 4 for the unchanged first-time chain.
 Rollback/escape hatch:
-
-- **The silver mapping can't be built** (for example `no_topic_mapping`): adjust the builder's list so the topic groups are held, and record it.
-- **The silver chain fails in the product** (the 48-save trial reuses build-sample saves, a path FU-014 says no agent has exercised): treat it as a product bug under the escape hatch in TASK-050.
-- **A probe can't isolate a session:** stop and report.
-- **The check script can't be made reliable:** fall back to two pauses. The owner writes the catalogs and stops; builder part 2 loads, checks and prepares the dev and non-dev workspaces; a second pause runs the two Cursor tagging runs. Record why.
-
-Precision policy: AC-001's thresholds are the check lines above, fixed now.
-
-- A catalog that misses after its one fix message is not hand-edited by the builder. The builder never changes an answer key, because that would make the key the builder's, not the writer's.
-- A tolerated miss within "about" (for example 152 saves, or 17% fit-nothing) is recorded as met.
-- A miss outside the lines goes to the owner: accept with a caveat, or rewrite in week 2 when the quota allows.
-
-### TASK-050
-
-Change:
-
-- **Q2, the Cursor runs.** For each Cursor run the owner did:
-  - copy `D:/pre-kompl-wt/f016-cursor-<run>/.prekompl/` and every agent-written file into `test-fixtures/f016/cursor/<run>/run/`, and her final message and notes beside them;
-  - read the run as in the AC-002 smoke, and the shim log for unnamed steps.
-- **Q3, the synthetic Claude runs**, in this order: dev Haiku, dev usual, non-dev Haiku, non-dev usual.
-  - Each on a fresh harness load into `test-fixtures/f016/claude/<cat>-<model>/catalog.db`, from the writer folder's pair.
-  - Read each as in the AC-002 smoke, and copy the agent files into `agent-files/`.
-- **Stop rules:** decision 2 for Claude and decision 3 for Cursor.
-- **No run is resumed, nudged** (beyond Cursor's one fixed nudge), **or finished by hand.**
-
-Proof: the AC-002 smoke for each of the 9 pairs, or a recorded "not run" with its reason.
-
-Rollback/escape hatch:
-
-- **A product bug that blocks a run** (a command crashes, or returns something the skill and subject-run.md contradict, and the agent cannot go on by following the skill):
-  1. Run `impact` upstream on the symbol.
-  2. Make the smallest fix with a WHY comment.
-  3. Run `npm run typecheck`.
-  4. Rerun that pair as its retry; earlier runs stand, with a note.
-  5. If the fix is not small, or touches `saveSubjectStates` or the scorer's inputs, stop and report.
-- **A skill defect** (an agent that follows the skill exactly cannot finish):
-  - one skill fix in the whole Feature;
-  - re-copy the skill into the workspaces and scratch folder that have not run yet;
-  - rerun the failed pair as its retry;
-  - record which runs used which skill version.
-  - A second defect means stop and report.
-- **The Claude plan's usage limit blocks a session:** stop and report.
-- **The Cursor quota runs out:** the pairs left are "not run: quota" (decision 3).
-
-Precision policy: the model's tagging mistakes (a wrong subject, a missed fit-nothing save, a catch-all subject) are the measurement. They are never fixes here.
-
-- Strays (unnamed steps, denied or rejected commands, a nudge) are recorded per run and summed into one follow-up for skill wording after the MVP verdict.
-- A stray that blocked completion falls under the skill-defect hatch.
-
-### TASK-051
-
-Change:
-
-- **Q4, scoring.** Score every run as in the AC-003 smoke, using the token rule in decision 2 for Claude runs. For Cursor runs, use the owner's number if shown, otherwise no `--tokens`.
-- **Q5, the MVP record.** Write `## MVP Record` in `.project/features/FEATURE-016.md`, after "Acceptance criteria", in this layout:
-  1. **Header lines.**
-     - The date.
-     - The skill version (commit 2725619, or the fix commit and which runs used it).
-     - The pass line's five marks in words: `right_85`, `wrong_10`, `unsure_15`, `fit_nothing_half`, `unsure_2x`.
-     - The note that the mark applies to synthetic catalogs only and silver is report only.
-     - The Q14 working default.
-     - The token rule (all four token kinds summed across models; Cursor as reported or "not reported").
-  2. **Catalog table.** Columns: catalog; writer model (picker / key claim); saves; planted subjects (developer / other); overlapping pairs; boundary saves; fit-nothing (count, %); misleading folders; thin titles; dead-page stubs (dead / parked / taken_over); YouTube; GitHub; AC-001 lines met. The silver row gives saves, key subjects, mapped and fits-nothing counts, and ties, as counts only.
-  3. **Results table**, one row per (catalog, agent), grouped by catalog: agent and model; ended (`Not yet tagged` 0, or where it stopped and why); trial (agreement, or single run; run 2 fresh, and how); fix round used; run subjects; right %; wrong %; unsure %; fit-nothing caught (x of y); unsure against other (times, or the note); the five marks (met or missed); result (pass or fail, silver: report only); total tokens; tokens per 100 saves; output tokens; duration; strays and nudges (count).
-  4. **Not run / limits.** Pairs not run, with their reason. RA-13 (AI-written catalogs are cleaner). One attempt per pair, so no variance measure. The Cursor prompt names the skill folder. Cursor may load her user-level skills. The silver key is a builder-authored topic mapping. Writer and tagger models where they coincide.
-  5. **How to read the verdict.**
-     - Under the working default, the MVP passes when both synthetic usual-model rows show pass. Haiku and Cursor are reported beside them, and a failing model becomes a stated minimum in the skill.
-     - The owner decides (AC-004, MT-005) and answers Q14.
-     - Also list the total tokens of the whole test.
-- **Q6, close of part 2.**
-  - Post-listing compared with the pre-listing.
-  - Delete the scratch folders after copying.
-  - `git status --porcelain` shows only `.project/` (plus any escape-hatch fix).
-  - Scan the record for her words: match the MVP record and every changed `.project/` line against her catalog copy's folder segments and topic words, as FEATURE-014 S4 did. Only ordinary words may match.
-  - Fill the AC table and the Worker Runs and Checkpoint lines of the Feature record.
-
-Proof: the AC-003 smoke, plus the record re-read: every run in the record has a `score.json`, and two rows are cross-checked by hand.
-
-Rollback/escape hatch: if a scorer figure looks wrong against a hand count, that is a harness bug.
-
-- Make the smallest fix in `harness/score.ts` (after an `impact` upstream check), run `npm run typecheck`, then re-score every run offline. Record it.
-- If the fix is not small, stop and report.
-- Never edit `score.json` by hand.
-
-Precision policy: N/A. The record copies the scorer's figures; no judgement is added.
+- Revert TASK-036's files. Catalogs with no `reproposal` row are untouched by it.
+- A catalog with an open re-proposal keeps its old set list in use under older code. It would hold some unused `proposed` rows, which `judgeReproposal` already treats as "a proposal is waiting".
+- A completed replacement is a normal set list.
+Precision policy: N/A. The list rules and the trial are FEATURE-005/007's, unchanged.
 
 ## Verification Commands
 
 Focused commands and expected results:
+- `npm run typecheck` exits 0 after each Task.
+- S0 to S4 run with the `$K` prefix above and give the results stated in the Test Plan. They are written into the Feature record's AC table with the counts and ids seen.
+- No-secrets read before the commit (quality policy): `git diff --cached --name-only` shows no `.env`, `*.db` or `test-fixtures/` file.
 
-- `git status --short`: before, `.project/` only; after, `.project/` only, plus any recorded escape-hatch fix.
-- `npm run typecheck`: exit 0 at P0. After any `.ts` fix, exit 0 again.
-- `npx tsx --no-warnings harness/known-answer.ts silver --from test-fixtures/f016/silver-src/catalog.db --out test-fixtures/f016/silver`: "Wrote the silver test catalog ... 48 saves", then the mapped, fits-nothing and ties counts.
-- `npx tsx --no-warnings harness/known-answer.ts load <catalog.json> <answer-key.json> --db test-fixtures/f016/<...>/catalog.db`: "Loaded N saves ... (no network call)", with search rows equal to N.
-- The probe and session commands under "Scratch Texts": `init` as expected, the decoy denied, `status` showing the count; at the end, `result` present.
-- Through the shim on each run's catalog:
-  - `pre-kompl status`: `Not yet tagged: 0` for a completed run;
-  - `pre-kompl subjects trial --json`: `state` `list_set`;
-  - `pre-kompl subjects review --json`: batches, none undone.
-- `node test-fixtures/f016/tools/tokens.cjs <transcript.jsonl>`: per-model token figures and the total.
-- `npx tsx --no-warnings harness/known-answer.ts score ... --json`: exit 0 and the record.
-- `git check-ignore -v test-fixtures/f016/silver/catalog.json`: names `.gitignore` `test-fixtures/`.
-
-Full-suite command (feature-close runs it once): `npm run typecheck` if any `.ts` changed; otherwise none (week close, D-011).
+Full-suite command (feature-close runs it once): `npm run typecheck`. There is no other suite. The reviewer, `detect_changes` and the close type-check run at week close (D-011).
 
 ## Risks and Reviewer Attention
 
 Risk:
-
-1. AI-written catalogs are cleaner than real saves and flatter the method (RA-13).
-2. The Cursor free quota runs out before all Cursor work is done (D-014).
-3. The Cursor setup: skill pickup, the PATH reaching the agent's terminal, the terminal sandbox, her user-level skills loading, and commands needing her approval one by one.
-4. Haiku skips steps or stops early (the health risk for FEATURE-014).
-5. The 48-save silver trial reuses build-sample saves, a path no agent has run yet (FU-014).
-6. Her Claude plan's usage limits stop a session midway.
-7. The silver key depends on the builder-authored topic mapping.
-8. The silver run in Cursor sends 48 of her saves to a third-party model.
-9. One attempt per pair, so a single unlucky run decides a row.
+1. The `trialState` and `tagGate` edits reach every subject command (CRITICAL by reach).
+2. The re-tag superseding rule and its undo could break FU-019's one-live-tag invariant or exact undo.
+3. Upkeep retirement could retire a subject the user cares about.
+4. The re-proposal replacement is the largest write in the subject code: it changes subjects, groups and tags in one transaction.
+5. The scope is large for one builder run while the owner's Claude plan ends 2026-12-23.
+6. Re-tag lists are long and cost tokens (RA-17).
 
 Mitigation / hatch:
+1. The edits only add an early pass or a named-trial check. S0 step 4 exercises the first-time chain on the new code, and S3 step 5 exercises the old list during a re-proposal.
+2. Delete-then-insert inside one transaction, with full replaced rows logged. S1 step 7 compares row ids after undo.
+3. Retirement needs two consecutive empty runs, through FEATURE-006's guarded `retire`, logged and undone by `subjects undo`. An undone upkeep retirement is never retired again by upkeep.
+4. The list rules run before storing, and `listProblems` runs inside the replacement, where any throw rolls back. It is trial history, like the first `list_set`.
+5. The Task order and carry-forward rule above: TASK-036 carries forward cleanly.
+6. The same batches; `--limit` on `queue --retag`; the retry cap of two.
 
-1. Planted messiness and a different model family writing the catalogs. Silver sits beside the results, and the limits section says so.
-2. Writers first, then dev, then non-dev, with silver last. Stop with no upgrade; the owner decides at week close.
-3. The prompt names the skill folder. Writes stay in the workspace. The terminal check (O5) runs before any model call, with the `.vscode` fallback. Limits are recorded.
-4. Haiku runs first on every catalog. A Haiku failure is a measurement, not a reason to change the skill, unless it is a blocking skill defect.
-5. Silver Haiku runs first, in part 1, under the product-bug hatch.
-6. One retry on a fresh load, or stop and report.
-7. The mapping follows the skill's own proposal step, is report only, and is recorded as an assumption.
-8. A plain note and a skip option in the owner's sheet.
-9. Recorded as a limit. Any rerun is the owner's call.
+Reviewer attention:
+1. `trialState`/`tagGate` truth table: first trial, set list, open re-proposal with and without a trial, and after the replacement.
+2. `undoBatch` restore: the skip rules (replaced row's batch undone, save tagged again), and the `tag_batch` reversal path inside `undoLast`.
+3. The variant half of `names_new_subject`, which is not smoked.
+4. `replaceList`'s group diff by gather key, and its never-drop of rows: dropped tags are logged in full in `list_set.replaced`.
+5. `kept_user_changes`: a user change made during an open re-proposal wins at set.
+6. That no TASK-036 path writes `topic_groups` for `proposed` subjects. `coveredByTopicMapping` depends on it.
+7. `syncSubjectFts` in every new writer: `addSubjects`, the add reversal (through `undoLast`), re-tag batches, `undoBatch`, upkeep retire (through `applyChanges`), `storeReproposal`, the re-proposal fix round, and `replaceList` (through `setList`).
 
-Re-check triggers:
-
-- A Claude Code update: re-run the probes.
-- A Cursor update before the sitting: the O5 terminal check still runs.
-- Any `src/`, `harness/` or `skills/` edit: GitNexus `impact`, then `npm run typecheck`.
-- A skill fix mid-Feature: record which runs used which version.
+Re-check triggers: any edit outside the Affected areas list; any change to `saveSubjectStates`, `coveredByTopicMapping`, `checkTag` or `checkListRules`; any schema step.
 
 Completion evidence required:
+- S0 to S4 results in the Feature record's AC table (AC-001 to AC-005), with the ids, counts and refusals seen.
+- `npm run typecheck` exit 0.
+- The record's Worker Runs line.
+- If TASK-036 carries forward: AC-005 open, with the reason in the record's Checkpoint section and in handoff.
 
-- **AC-001:** the catalog table and the check lines met (or the owner's accepted caveat).
-- **AC-002:** 9 run blocks (or "not run" with a reason), each with its end state, its trial facts, its steps and strays, and the probe facts.
-- **AC-003:** the MVP record with every scorer figure and token figure, and the `score.json` paths.
-- **AC-004:** the MT-005 text ready.
-- Post-listing equal to the pre-listing; scratch folders deleted; the personal-word scan clean; `git status` `.project/` only.
-
-Reviewer attention (week close):
-
-- The silver mapping list the builder authored (count of subjects, groups held, fits-nothing share).
-- The difference between the Cursor and Claude prompts (the skill-folder sentence).
-- The Cursor nudge rule.
-- The four-way token total against a cheaper "without cache reads" reading.
-- The usual model run at xhigh, against FEATURE-014's default effort.
-- Any escape-hatch fix and which runs it touched.
-- Whether every "not run" was truthful.
-
-Continuity ledger updates: none written at planning. Planned for the builder:
-
-- QUIRK-004, for the Cursor 3.18.9 editor agent's behaviour seen in the runs (skill pickup, PATH and sandbox, fresh context, usage-page tokens);
-- one FU for the strays and skill wording found across the runs, after the verdict;
-- an update to QUIRK-003's last-verified date if the Claude flags behave as recorded.
+Continuity ledger updates: FU-041 and FU-042 written; FU-019, FU-030, FU-032 and FU-038 annotated with this plan's half (in `.project/followups.md`).
 
 ## Evidence Block
 
 Files read:
+- Packet; `.project/state.json`, `handoff.md`, `quality-policy.md`, `health.md`, `followups.md`, `decisions.md` and `week-plan.md`;
+- the FEATURE-013 entry in `.project/tasks.yml`, and `.project/features/FEATURE-013.md`, `FEATURE-010.md` and `FEATURE-012.md` (smoke setup);
+- the FEATURE-010 plan (the previous `.project/implementation-plan.md`);
+- `.project/prd.md` Amendment 2 Change 1 steps 9 and 11 and FR-29/FR-31 only (traceability, no new scope);
+- the M09 template and readiness rules;
+- source: `src/subject-tagging.ts`, `subject-list.ts`, `subject-trial.ts`, `subject-corrections.ts`, `subject-digest.ts`, `subject-import.ts`, `subject-checks.ts`, `db.ts` (SCHEMA_STEPS, subject links, `syncSubjectFts`), `cli.ts` and `commands.ts` (`resolveSubject`);
+- `docs/decisions/subject-design.md`, `harness/README.md`, and a grep of `harness/test-catalog.ts`;
+- fixture listings in the FEATURE-010 and FEATURE-012 worktrees.
 
-- The packet.
-- `.project/state.json`, `handoff.md`, `tasks.yml` (FEATURE-016 and its Tasks), `week-plan.md` (C2, the queue), `roadmap.md` (MVP lines, Q13, Q14), `decisions.md` (D-006, D-007, D-010 to D-014), `quality-policy.md`, `health.md`, `followups.md`, `manual-tests.md` (header, MT-001 to MT-004).
-- `.project/features/FEATURE-016.md`, `FEATURE-015.md`, `FEATURE-014.md`.
-- FEATURE-014's plan at `2725619:.project/implementation-plan.md` (S2 setup).
-- `harness/README.md`, `harness/known-answer.ts`, `harness/test-catalog.ts` (key parsing, address rules, the loader writing no truth), `harness/score.ts` (record fields).
-- `skills/pre-kompl-search/SKILL.md` (frontmatter, "The subject run"); `bin/pre-kompl.js`; `.gitignore`.
-- `D:/pre-kompl/test-fixtures/fu003/PROMPT-for-cursor.md`, and the FU-003 key's notes and catalog shape.
-- `D:/prd-drafts/pre-kompl-taxonomy/subject-method-v3.md` (Part B).
-- FEATURE-014's scratch `run-session.sh`, `readjsonl.cjs` and session-2 `result` event.
-- `claude --help` and `--version`.
-- Her `~/.claude/settings.json` (model and effort keys only), the `~/.claude/skills` and `~/.cursor/skills` listings, `~/.cursor/hooks.json` and the `sessionStart` hook (read only).
-- Cursor's `product.json` and bundle strings.
-- The `D:/` and `D:/pre-kompl-wt/` listings.
+Delegated research: N/A, local-only. No outside API is involved, so no external fact could change the plan.
 
-Delegated research: N/A, local-only (see Delegated Research Evidence). No browsing.
-
-GitNexus evidence: `list_repos` (pre-KOMPL at 2725619, fresh); cypher, harness-to-src CALLS (21 edges); cypher, cli to `cmdSubjects*` (13); `impact saveSubjectStates` upstream, CRITICAL (d=1 scoreRun, subjectCounts, remainingCount, cmdSubjectsQueue, cmdSubjectsTag).
+GitNexus evidence:
+- The index is at 5d63770, 3 commits behind f9faaf2, and was not rebuilt (QUIRK-001 and the packet).
+- impact upstream:
+  - `trialState` CRITICAL (6 direct);
+  - `findTrialSample` CRITICAL (7 direct, unchanged);
+  - `tagGate` CRITICAL (5 direct);
+  - `coveredByTopicMapping` CRITICAL (unchanged by design);
+  - `storeProposal` LOW (unchanged);
+  - `undoBatch` LOW (2 direct).
+- FEATURE-009 and FEATURE-010 changes were read directly.
 
 Assumptions:
-
-- **A1.** The owner's usual model is `opus[1m]` at `xhigh`, from her settings, read again at run time.
-- **A2.** `--model haiku` resolves to Haiku 4.5 on her plan; the probe confirms, else stop.
-- **A3.** Grok 4.6, or another non-Claude model, is still offered on her free Cursor plan.
-- **A4.** Cursor's terminals inherit the launcher's PATH, or the `.vscode` workspace setting supplies it; O5 confirms.
-- **A5.** The builder-authored topic mapping is an acceptable silver key, because silver is report only.
-- **A6.** "Finished run" in TASK-050 means a run that ended by itself or under the stop rules, read and scored truthfully. A stopped-early agent run is a measured result.
-- **A7.** The four-way token total, cache reads included, is the "tokens per 100 saves" figure, with output tokens beside it.
+1. "Offered at most twice" counts answered retries: live re-tag batches that replaced an unsure tag. Listing a save writes nothing.
+2. The retry cap also applies to the AC-002 list. An unsure save at the cap is not offered after a new subject either ("no longer offered").
+3. A re-tag ignores the `trial_disagreed` rule, so a retry can settle a save the trial runs disagreed on.
+4. "After a new subject" means a set subject with origin `wish` that is newer than the save's live tag (FU-042 covers other new subjects).
+5. Wish subjects and upkeep retirements are logged asked_by `run` (FEATURE-006 reserved it for upkeep); re-tag batches are asked_by `agent`, like every batch.
+6. A subject's "no saves" counts unsure tags too.
+7. Grouping by meaning is the agent's word; code checks only group size, wish ownership and the list rules.
+8. The list replacement after a re-proposal is trial history and is not undoable, like the first `list_set`. Every other upkeep change is undoable.
+9. A re-proposal's trial draws outside the set list's topic mappings and the build sample (FU-042).
 
 Skipped checks:
+- Unit and integration tests: none exist (AGENTS.md). Risk: low, covered by smoke. Owner: none. Blocks nothing.
+- The reviewer, `detect_changes` and the close type-check: moved to week close (D-011). Owner: week-close. Blocks week close, not this Feature.
+- The GitNexus rebuild: not done (QUIRK-001 and the packet). Risk: the graph is 3 commits stale, and the changed modules were read directly. Owner: week-close refresh. Blocks nothing.
+- The topic-variant path of `names_new_subject`: not smoked. Owner: the reviewer. Blocks nothing.
 
-- Independent review, GitNexus `detect_changes` and the close type-check: week close (D-011). Not blocking.
-- Cursor CLI agent behaviour, and run-to-run variance: not measured. Recorded as limits; not blocking.
-
-Confidence/risk: medium.
-
-- The Claude half reuses a proven setup and is low risk.
-- The Cursor half depends on the owner's sitting, the free quota, and editor behaviour that can only be checked in her session. The plan puts a free check before each model call and a truthful "not run" path, so no outcome needs a guess.
+Confidence/risk:
+- High for TASK-034 and TASK-035: additive, on existing patterns.
+- Medium for TASK-036: it touches the CRITICAL-reach trial state, and it is the carry-forward candidate if the run runs short.
+- Overall risk medium.

@@ -1,12 +1,16 @@
 // CLI command handlers.
 import { basename } from "node:path";
 import { ingestFolder } from "./orchestrator.js";
-import { openDb, rebuildInstancesFts } from "./db.js";
+import { hasSubjectTables, openDb, rebuildInstancesFts, type DB } from "./db.js";
 import { loadConfig } from "./config.js";
 import { reclassifyAll } from "./reclassify.js";
-import { searchCatalog, type SearchResult, type SearchOptions } from "./search.js";
+import { searchCatalog, type SearchHit, type SearchResult, type SearchOptions } from "./search.js";
 import type { ProgressEvent } from "./context.js";
 import { subjectCounts } from "./subject-tagging.js";
+import { norm } from "./subject-list.js";
+import { reviewList } from "./subject-import.js";
+import { DEFAULT_MIN_SAVES } from "./subject-gather.js";
+import type { SubjectImportSummary } from "./types.js";
 
 function fmtMs(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
@@ -67,9 +71,31 @@ function printProgress(e: ProgressEvent): void {
       if (s.by_status.partial > 0) {
         console.log(`  → Run \`pre-kompl partials\` to see what ingested but is incomplete.`);
       }
+      if (s.subjects) printImportSubjects(s.subjects);
       break;
     }
   }
+}
+
+// FEATURE-010: what the import did to the set list, printed only when a list is set.
+function printImportSubjects(j: SubjectImportSummary): void {
+  const words = (n: number) => `${n} word${n === 1 ? "" : "s"}`;
+  console.log(``);
+  console.log(`  Subjects (list set):`);
+  const joined = j.joined.reduce((n, x) => n + x.words.length, 0);
+  console.log(`    Joined by spelling:   ${words(joined)}${joined ? ` (${j.joined.map((x) => `${x.words.join(", ")} -> "${x.subject_name}"`).join("; ")})` : ""}`);
+  if (j.not_joined.length) {
+    console.log(`    Not joined:           ${j.not_joined.join(", ")} (spelled like another subject's name or word)`);
+  }
+  console.log(`    Waiting for review:   ${words(j.review.words)} in ${j.review.groups} group${j.review.groups === 1 ? "" : "s"} → \`pre-kompl subjects new-words\``);
+  console.log(`    Waiting to be tagged: ${j.queue.waiting} saves, ${j.queue.from_this_import} from this import → \`pre-kompl subjects queue\``);
+  for (const p of j.problems) {
+    const fix = p.rule === "group_in_two_subjects"
+      ? "merging or retiring one of the two subjects fixes it"
+      : "a correction fixes it";
+    console.log(`    List-rule problem:    ${p.rule}: ${p.message} (${fix}, with \`pre-kompl subjects change\`)`);
+  }
+  if (joined) console.log(`    Undo the joins with \`pre-kompl subjects undo --asked-by <user|agent>\`.`);
 }
 
 export async function cmdIngest(folder: string): Promise<void> {
@@ -147,6 +173,11 @@ function printSubjectTags(db: ReturnType<typeof openDb>): void {
   console.log(`  Unsure:           ${c.unsure}`);
   console.log(`  No subject fits:  ${c.no_fit}`);
   console.log(`  Not yet tagged:   ${c.not_yet_tagged}`);
+  // FEATURE-010: once the list is set, new topic groups wait for the next proposal.
+  if (set > 0) {
+    const r = reviewList(db, DEFAULT_MIN_SAVES);
+    console.log(`  Topic words waiting for review: ${r.words} (in ${r.groups.length} group${r.groups.length === 1 ? "" : "s"})`);
+  }
 }
 
 export function cmdErrors(limit = 20): void {
@@ -262,24 +293,49 @@ export interface SearchCmdOpts {
   topic?: string;
   status?: string;
   partial?: string;
+  subject?: string;
   limit?: string;
   json?: boolean;
 }
 
+// --subject takes one set subject, by exact id or by name (`norm`, the list's own
+// "same name"). One per search: names may hold commas, so it is not a comma list.
+function resolveSubject(db: DB, given: string): { id: string } | { error: string } {
+  const set = hasSubjectTables(db)
+    ? (db.prepare("SELECT id, name FROM subjects WHERE state = 'set' ORDER BY id").all() as Array<{ id: string; name: string }>)
+    : [];
+  if (set.length === 0) {
+    return { error: "Error: there is no set subject list yet; --subject searches the set list (see pre-kompl subjects list)." };
+  }
+  const hit = set.find((s) => s.id === given.trim()) ?? set.find((s) => norm(s.name) === norm(given));
+  return hit ? { id: hit.id } : { error: `Error: no set subject is named "${given}"; see pre-kompl subjects list.` };
+}
+
 export function cmdSearch(query: string, opts: SearchCmdOpts = {}): void {
   // An empty query with no filter would dump the whole catalog — refuse instead.
-  const hasFilter = [opts.source, opts.kind, opts.folder, opts.creator, opts.topic, opts.status, opts.partial]
+  const hasFilter = [opts.source, opts.kind, opts.folder, opts.creator, opts.topic, opts.status, opts.partial, opts.subject]
     .some((v) => v !== undefined && v !== "");
   if (!query.trim() && !hasFilter) {
     console.error(
       "Error: give a search query or at least one filter " +
-        "(--source, --kind, --folder, --creator, --topic, --status, --partial)."
+        "(--source, --kind, --folder, --creator, --topic, --status, --partial, --subject)."
     );
     process.exit(1);
   }
 
   const config = loadConfig();
   const db = openDb(config.dbPath);
+
+  let subject: { id: string; unsure: boolean } | undefined;
+  if (opts.subject !== undefined && opts.subject !== "") {
+    const r = resolveSubject(db, opts.subject);
+    if ("error" in r) {
+      db.close();
+      console.error(r.error);
+      process.exit(1);
+    }
+    subject = { id: r.id, unsure: false };
+  }
 
   const splitCsv = (s: string | undefined): string[] | undefined =>
     s ? s.split(",").map((x) => x.trim()).filter(Boolean) : undefined;
@@ -300,6 +356,7 @@ export function cmdSearch(query: string, opts: SearchCmdOpts = {}): void {
       topic_prefix: splitCsv(opts.topic),
       ingest_status: statusFilter,
       partial_reason: splitCsv(opts.partial),
+      subject,
     },
   };
 
@@ -329,7 +386,7 @@ export function cmdSearch(query: string, opts: SearchCmdOpts = {}): void {
 function printSearchResult(r: SearchResult): void {
   console.log(``);
   if (r.count === 0) {
-    console.log(`No results for "${r.query_raw}".`);
+    console.log(`No results for "${r.query_raw}"${r.subject ? ` with subject "${r.subject.name}"` : ""}.`);
     if (r.query_executed) {
       console.log(`Tried: ${r.query_executed} (and relaxations) — nothing matched.`);
     } else if (r.query_raw.trim()) {
@@ -337,14 +394,16 @@ function printSearchResult(r: SearchResult): void {
     }
     printHiddenPartials(r);
     console.log(`Try: shorter query, different terms, or browse folders directly.`);
+    printUnsure(r);
     return;
   }
 
+  const subjectNote = r.subject ? ` with subject "${r.subject.name}"` : "";
   const headerNote = r.relaxed
     ? r.relaxed_mode === "or"
-      ? `${r.count} results for "${r.query_raw}" (OR-relaxed → ${r.query_executed})`
-      : `${r.count} results for "${r.query_raw}" (relaxed → ${r.query_executed})`
-    : `${r.count} results for "${r.query_raw}"`;
+      ? `${r.count} results for "${r.query_raw}"${subjectNote} (OR-relaxed → ${r.query_executed})`
+      : `${r.count} results for "${r.query_raw}"${subjectNote} (relaxed → ${r.query_executed})`
+    : `${r.count} results for "${r.query_raw}"${subjectNote}`;
   console.log(headerNote);
   console.log(``);
 
@@ -364,20 +423,7 @@ function printSearchResult(r: SearchResult): void {
   for (const src of ordered) {
     const rows = bySource.get(src)!;
     console.log(`${src.toUpperCase()} (${rows.length})`);
-    for (const h of rows) {
-      console.log(`  ${truncate(h.title || "(no title)", 80)}`);
-      if (h.description && h.description.length > 0 &&
-          !h.description.toLowerCase().startsWith((h.title ?? "").toLowerCase().slice(0, 20))) {
-        console.log(`    ${truncate(h.description, 110)}`);
-      }
-      const folder = h.folder_paths[0] ?? "—";
-      console.log(`    folder: ${folder}`);
-      console.log(`    ${truncate(h.url_canonical, 90)}`);
-      if (h.partial_reason) {
-        console.log(`    ⚠ partial:${h.partial_reason}`);
-      }
-      console.log(``);
-    }
+    for (const h of rows) printHit(h);
   }
 
   if (r.count > r.items.length) {
@@ -388,6 +434,7 @@ function printSearchResult(r: SearchResult): void {
     printHiddenPartials(r);
     console.log(``);
   }
+  printUnsure(r);
 
   // Facet panel — discovery-layer refinement affordance.
   const f = r.facets;
@@ -396,7 +443,8 @@ function printSearchResult(r: SearchResult): void {
     Object.keys(f.kind).length > 1 ||
     f.folder.length > 0 ||
     f.creator.length > 0 ||
-    f.topic.length > 0;
+    f.topic.length > 0 ||
+    f.subject.length > 0;
   if (hasFacets) {
     console.log(`Refine with:`);
     if (Object.keys(f.source).length > 1) {
@@ -422,6 +470,45 @@ function printSearchResult(r: SearchResult): void {
         console.log(`    ${t.name} (${t.count})`);
       }
     }
+    if (f.subject.length > 0) {
+      console.log(`  --subject:`);
+      for (const s of f.subject.slice(0, 6)) {
+        console.log(`    ${s.name} (${s.count})`);
+      }
+    }
+  }
+}
+
+function printHit(h: SearchHit): void {
+  console.log(`  ${truncate(h.title || "(no title)", 80)}`);
+  if (h.description && h.description.length > 0 &&
+      !h.description.toLowerCase().startsWith((h.title ?? "").toLowerCase().slice(0, 20))) {
+    console.log(`    ${truncate(h.description, 110)}`);
+  }
+  const folder = h.folder_paths[0] ?? "—";
+  console.log(`    folder: ${folder}`);
+  // How the save got each subject: through a topic word or an agent tag.
+  const sure = h.subjects.filter((s) => !s.unsure);
+  const unsure = h.subjects.filter((s) => s.unsure);
+  if (sure.length > 0) console.log(`    subjects: ${sure.map((s) => `${s.name} (${s.origin})`).join(", ")}`);
+  if (unsure.length > 0) console.log(`    unsure: ${unsure.map((s) => `${s.name} (${s.origin})`).join(", ")}`);
+  console.log(`    ${truncate(h.url_canonical, 90)}`);
+  if (h.partial_reason) {
+    console.log(`    ⚠ partial:${h.partial_reason}`);
+  }
+  console.log(``);
+}
+
+// Unsure tags are never counted as the subject; with --subject they are listed after
+// the sure hits so the user can see them without mistaking them for matches.
+function printUnsure(r: SearchResult): void {
+  if (!r.subject || r.unsure_count === 0) return;
+  console.log(`Unsure tags for "${r.subject.name}" (${r.unsure_count}), kept apart:`);
+  console.log(``);
+  for (const h of r.unsure_items) printHit(h);
+  if (r.unsure_count > r.unsure_items.length) {
+    console.log(`  → ${r.unsure_count - r.unsure_items.length} more unsure. Use --limit to see more.`);
+    console.log(``);
   }
 }
 

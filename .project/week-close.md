@@ -2,83 +2,84 @@
 
 ## Week
 
-ID: week-01
-Weekly branch: week-01-subject-mvp
-Default branch: main (origin/HEAD -> origin/main; nothing pushed, FU-001)
-Dates: 2026-12-21 to 2026-12-22
+ID: week-02
+Weekly branch: week-02-subjects-current
+Default branch: main (origin/HEAD -> origin/main; nothing pushed, FU-001, FU-025)
+Dates: 2026-12-22
 Closure status: closed - squash-merged into main 2026-12-22 (owner-approved); not pushed
 Week check: passed with findings, no blocker (see the action board); D-011 moved the independent review, GitNexus impact and the close type-check to this close
-Auditor: Ready with accepted risks, run folder .project/weeks/week-01/runs/03-week-close-auditor/ (git-ignored; launched because the week changed a data shape, SCHEMA_STEPS step 1, before a merge). Reviewers: .project/weeks/week-01/runs/01-reviewer/ (lanes B and D: pass with findings; sf-run marked it invalid_result only because the coordinator's launch prompt asked for a `Review decision:` first line instead of `Decision:`; the result is complete) and .project/weeks/week-01/runs/02-reviewer/ (lane A: pass with findings, close readiness Ready, no auto-repair)
+Auditor: Ready with accepted risks, run folder .project/weeks/week-02/runs/03-week-close-auditor/ (git-ignored; launched because the week changed a data shape, FTS_SCHEMA_VERSION 2 to 3, before a merge). Reviewers: .project/weeks/week-02/runs/01-reviewer/ (FEATURE-012, 006, 030: pass with findings) and .project/weeks/week-02/runs/02-reviewer/ (FEATURE-009, 010, 013: pass with findings); no auto-repair
 
 ## Feature Reconciliation
 
-Sprint goal: see .project/week-plan.md (the MVP chain on known-answer catalogs, lane A; the kind lanes B and D)
-Committed Features: FEATURE-001, 028, 002, 003, 004, 005, 007, 008, 015, 014, 016
-Completed Features: all 11 (Done in tasks.yml, each with a delivery record and a squash commit on the weekly branch)
+Sprint goal: subjects stay current and searchable (M3), with the Claude Code plugin and pi package in a side lane (.project/week-plan.md)
+Committed Features: FEATURE-006, 009, 010, 013 (lane A); FEATURE-012, 030 (lane B); stretch FEATURE-022 not started (owner's say-so only)
+Completed Features: all 6 (Done in tasks.yml, each with a delivery record and a squash commit on the weekly branch: 1b8884d, 5d63770, cd3bd18, ad1cb91, f9faaf2, 23f0eb8)
 Unfinished Features: none
-Blocked / deferred Features: none. FEATURE-016 AC-002 failed for the three Cursor tagging rows (Cursor free quota), accepted by the owner (D-016), carried as FU-022
+Blocked / deferred Features: none
 Unfinished nested Tasks: none
+Other commit on the weekly branch: b393309 fix(FU-036), the pre-existing keyword plus --folder crash, fixed before the merge on reviewer run 01's advice (the skill teaches that form); `npm run typecheck` exit 0 and a smoke on a copy of the owner's catalog (keyword, --folder, --creator, both, browse)
 Feature branch cleanup:
-- Squash-merged (deleted after the safe deletion check): all 11 feature branches passed the three checks (tip = the record's Feature commit; squash commit on the weekly branch; content diff outside .project empty), per auditor run 03; their worktrees under D:/pre-kompl-wt/ are removed first, after FEATURE-016's raw scores are copied to the git-ignored D:/pre-kompl/test-fixtures/f016-scores/
+- Squash-merged (deleted after the safe deletion check): all 6 feature branches passed the three checks (tip = the record's Feature commit; squash commit on the weekly branch; content diff outside .project empty), per auditor run 03; their worker run folders were copied into D:/pre-kompl/.project/features/FEATURE-###/runs/ (git-ignored) and their test fixtures into D:/pre-kompl/test-fixtures/week02-archive/ before the worktrees are removed
 - Merged (older closes): none
 - Active: none
 - Carry-forward: none
 - Abandoned: none
 Feature delivery records:
-- Verified (every started/Done Feature): FEATURE-001, 002, 003, 004, 005, 007, 008, 014, 015, 016, 028 (reviewer decision now written into each)
+- Verified (every started/Done Feature): FEATURE-006, 009, 010, 012, 013, 030 (reviewer decision now written into each; FEATURE-009's Worker Runs lines filled in)
 - Missing / exception: none
 
 ## MVP Reconciliation
 
-MVP status before / after: selected / validated
+MVP status before / after: validated / validated (preserved)
 Selected MVP Feature IDs: FEATURE-004, 005, 007, 008, 015, 014, 016
-Hypothesis: an agent following only the skill builds a list, runs the two-run trial and tags a whole catalog well enough that, with the owner's usual model, each of two messy synthetic catalogs meets the pass line (R-001)
-Success / failure evidence: FEATURE-016 MVP Record: usual model 88.0% right, 5.3% wrong, 6.7% unsure, 11 of 22 fit-nothing caught (developer-heavy, DeepSeek-written) and 84.0% / 8.7% / 7.3% / 12 of 22 (non-developer, Grok-written); both miss `unsure_2x` because none of their unsure saves was wrong, the non-developer row also misses `right_85` by one point; Haiku about 49% right and never loaded the skill; silver (report only) 62.5% and 37.5%; Cursor rows not run (FU-022)
-Decision: validated, on the owner's verdict "Pass" (MT-005, D-017): the `unsure_2x` mark misfires for a cautious, right agent (FU-026) and 84.0% is close enough; the pass line applies to the usual model (Q14)
+Hypothesis: an agent following only the skill builds a list, runs the trial and tags a whole catalog well enough to meet the pass line on two synthetic catalogs (R-001)
+Success / failure evidence: D-017 stands on week 01's single runs. Tonight's reruns with the fixed skill (FU-021), 4 runs per model per catalog: Sonnet 86.2% / 82.5% right (1 pass in 8), Opus 78.7% / 84.8% (0 in 8), Haiku about 51%; 81% of wrong saves are list shape, not tagging (FU-040; D:/pre-kompl-wt/taxonomy-research/run-diagnosis.md). This weakens the MVP's margin but does not falsify it: the agent does build and apply a usable list with no user step. PRD Amendment 3 (method v4, D-018 to D-035) is the response, and its plan recommends no /mvp-slice rerun because the new fair score (D-024) is the better test
+Decision: preserve validated
 
 ## Verification
 
-Full suite: last Feature close stands (FEATURE-016 close: `npm run typecheck` exit 0 on the staged weekly tip); the reviewers and the auditor each reran `npm run typecheck` at d5d424f: exit 0. Every commit in main..week-01-subject-mvp is a Feature squash and every record says the squash content check passed
-E2E/system: the auditor's smoke on a fresh copy of the owner's catalog: upgrade to v1 with a backup first, counts unchanged, `reclassify` 323 rows with no old kind names, old and new kind filters equal, `subjects gather` 38 groups; reviewer run 02: read-only `sql` makes no upgrade or backup, a second `status` makes no new backup; the Features' smoke runs per record
-Build: none configured (tsx)
-Security/dependency/no-secrets: no secrets, .env, .db or test-fixtures tracked; `npm pack --dry-run` 38 files, clean; no new dependency; dependency check monthly, not due. Personal data: committed .project records hold some of the owner's catalog words and her Windows user name (FU-025; nothing pushed)
+Full suite: rerun once on the weekly branch because of the extra fix commit: `npm run typecheck` exit 0 at b393309 (also exit 0 at 23f0eb8 in both reviews and the audit)
+E2E/system: auditor's upgrade smoke on a fresh copy of the owner's catalog (backup first, "Upgraded ... v1", search index v2 to v3 with 394 rows, a read-only open does not migrate, counts unchanged at 395 items, 394 instances, 153 authorities; `--kind github-repo` and `--kind repository` both 74) and an end-to-end M3 chain on a scratch synthetic catalog (rename and undo, wishes, add-wished, retag, counts, digest, upkeep retire and undo, an offline import)
+Build: none configured (tsx, no build step)
+Security/dependency/no-secrets: clean (no .env, .db, keys or personal data in the week's code or docs); no dependency changed this week; origin has an open dependabot branch bumping undici 7.30.0 to 7.30.1 (report only)
 CI: none configured
-GitNexus full impact: index refreshed at d5d424f (`--index-only`); `detect_changes` against main: critical by size (60 files, 940 symbols, 156 processes; outside .project 32 files, mostly new subject modules); impact openDb 24 direct callers, upsertInstanceFts 3 direct and 27 processes, saveSubjectStates 5 direct inside the subject modules; covered by the type-check and the smoke runs
-PRD/spec alignment: M1 done, M2 built and validated, M6 partly (FEATURE-028); no out-of-scope work (auditor)
-Roadmap/milestone alignment: roadmap updated (MVP validated, M1 and M2 done, M6 in progress, Now/Next refreshed)
-Skipped checks and reasons: CI (none); dependency audit (monthly, not due); the Features' live-fetch smoke runs not repeated; the owner's hand checks carried (below)
+GitNexus full impact: auditor `detect_changes` main..23f0eb8 with the index refreshed at 23f0eb8: critical by reach (673 symbols, 183 processes; openDb CRITICAL with 34 direct callers); syncSubjectFts called by all 10 writers FU-032 names
+PRD/spec alignment: each Feature inside its prd_link (FR-10 to FR-16, FR-29 to FR-31, FR-45, NFR-7, NFR-8); PRD Amendment 3 approved tonight for the next week
+Roadmap/milestone alignment: M3 Done; M2's "pass line met" note corrected with the rerun averages
+Skipped checks and reasons: Claude Code and pi load re-runs (no agent sessions in review; builder evidence accepted; MT-009 added); replaceList retire and rename-while-waiting scenarios not smoked (reasoned from code, FU-054)
 
 ## Manual Test
 
-Checks shown (MT-...): MT-001 to MT-007 (MT-006 and MT-007 added from the audit)
-Passed: MT-005 (the MVP verdict: Pass, D-017)
+Checks shown (MT-...): MT-006 and MT-007 (the first real upgrade of the owner's catalog), MT-008 (digest texts), MT-009 (the plugin in her own Claude Code, new); MT-001 and MT-002 offered to carry
+Passed: none reported this week
 Failed, and what happened: none
-Carried (still pending): MT-001, MT-002, MT-003, MT-004, MT-006, MT-007 (the owner chose "Later"; MT-006 is the first real upgrade of her catalog, R-003, QUIRK-002)
-None this week - reason: n/a
+Carried (still pending): MT-001, MT-002, MT-006, MT-007, MT-008, MT-009
+Dropped: MT-003 and MT-004, superseded by Amendment 3's rewrite of subject-design.md and the skill (owner's yes)
 
 ## Risks, Satisfaction, and Lessons
 
-Risk reduction: R-001 reduced (MVP validated, D-017); R-003 mitigated in code, real upgrade pending MT-006
-Founder satisfaction: the owner approved the merge and passed the MVP; she was tired by the end and found the Cursor and DeepSeek detour hard to follow, and objected to an unasked-for expensive model choice (DeepSeek Pro, stopped)
-Confidence: high on code and records (two reviews and an audit, no blocker); medium on subject quality beyond the usual model (Haiku about 49%, Cursor not run)
-Lessons: confirm cost before choosing a paid model, and prefer the cheapest model that fits; explain detours in one plain sentence before acting; run the Claude-heavy steps first when a plan is ending
-Process improvements: launch workers with the exact prompt `sf-run begin` prints (the first reviewer's header mismatch)
-Technical debt: FU-013, FU-023, FU-024
+Risk reduction: M3 delivered and reviewed; FU-036 fixed; R-001 re-measured honestly (4 runs per model) and diagnosed (list shape)
+Founder satisfaction: the owner approved the merge and Amendment 3; she was unhappy with how README patching went (a from-scratch README draft with a content-owner review is ready for week 03, D-035)
+Confidence: high on the week's code (two reviews, audit, smoke); medium on the subject method's accuracy, which week 03 addresses
+Lessons: single agent runs are too noisy to judge a model or a fix (4-run spreads up to 16 points); concurrent agent runs need their own working folders (G9); the trial cannot see list shape
+Process improvements: verification runs use N=3 or more per model at fixed concurrency with per-run folders and scored wall time (Amendment 3 Change 7, D-033)
+Technical debt: FEATURE-013 at 1354 product lines against an ~850 plan; FU-043, FU-054 to FU-056
 Continuity updates:
-- Follow-ups opened / closed / carried (FU-...): opened FU-022, FU-023, FU-024, FU-025, FU-026 (and FU-020, FU-021 earlier this week); FU-009 extended; FU-015 closed this week; carried FU-001, FU-009, FU-010, FU-011, FU-013, FU-016, FU-017, FU-019, FU-020, FU-021
-- Lessons added or adopted (LL-...): none recorded as LL this week (the lessons above stay in this report)
-- PRD / architecture deviations proposed / approved / implemented (DEV-...): none
-- App / tool quirks captured or rechecked (QUIRK-...): QUIRK-003 rechecked, QUIRK-004 added; QUIRK-002 closes after MT-006
-- Related decisions (DEC-...): D-014, D-015, D-016, D-017
-Roles needing more attention next week: the skill's reach for weaker models (Haiku never loaded it, FU-021)
+- Follow-ups opened / closed / carried (FU-...): opened FU-053 (user undo protects, D-036), FU-054 (replaceList user-change edges), FU-055 (upkeep counts calls, not syncs), FU-056 (review nits), FU-052 (timing for the article, from another session); closed FU-019, FU-027, FU-030, FU-031, FU-032, FU-036, FU-038; updated FU-021, FU-035, FU-040; plan.md's proposed FU-044 to FU-051 and MT-009 to MT-011 keep their numbers for /breakdown except MT-009, now taken (use MT-010 onward)
+- Lessons added or adopted (LL-...): LL-001 reworded ("a contributing cause" of Haiku's failure)
+- PRD / architecture deviations proposed / approved / implemented (DEV-...): none; PRD Amendment 3 approved instead
+- App / tool quirks captured or rechecked (QUIRK-...): QUIRK-001 (index refresh used); QUIRK-003 (headless runs)
+- Related decisions (DEC-...): D-018 to D-035 (Amendment 3), D-036 (user undo protects)
+Roles needing more attention next week: planner estimates (every Feature over its line budget); the test launcher (per-run folders, timing)
 
 ## Branch Decision
 
 Decision: merge
-Merge method: squash (one commit for the week on main)
-Default-branch commit: this commit (its SHA follows in the next records update; no push, FU-001)
-Weekly branch kept for its per-Feature commits: yes, until the owner deletes it
-Reason: every committed Feature closed, no blocker in two reviews and the audit, the MVP validated by the owner
-Next weekly base / carried branch: main after the squash; no carried branch
+Merge method: squash (one commit per week)
+Default-branch commit: this commit (its SHA and push result follow in the next records update)
+Weekly branch kept for its per-Feature commits: yes, until the user deletes it
+Reason: every committed Feature is Done with reviewer and audit evidence and no blocker; the owner approved ("yes", 2026-12-22)
+Next weekly base / carried branch: main after this squash; nothing carried
 Active Feature handling / rebase requirement: none
-Next command: /week-start
+Next command: /breakdown (records Amendment 3's Features from D:/pre-kompl-wt/method-fix-plan/plan.md), then /week-start

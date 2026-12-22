@@ -9,7 +9,7 @@
 // word or FTS row is touched (AC-007).
 import { randomUUID } from "node:crypto";
 import type { DB } from "./db.js";
-import { openDb } from "./db.js";
+import { openDb, syncSubjectFts } from "./db.js";
 import { loadConfig } from "./config.js";
 import {
   drawSample,
@@ -25,6 +25,7 @@ import {
 } from "./subject-sample.js";
 import { checkTag, DEFAULT_MIN_OWN_TEXT, loadSaveEvidence, QUOTE_MIN_CHARS, quoteChars, type CheckedTag } from "./subject-checks.js";
 import { norm } from "./subject-list.js";
+import { openReproposal, replaceList, type Replaced } from "./subject-reproposal.js";
 
 // FR-28: every figure here is a setting, passed as a flag by the agent on the user's
 // behalf, like `sample --size` and `gather --min-saves`. A third is compared exactly
@@ -130,9 +131,15 @@ function fixRoundRow(db: DB, sampleId: string): { new_json: string } | undefined
     .get(sampleId) as { new_json: string } | undefined;
 }
 
+// A trial is `list_set` once a `list_set` row names it. Since FEATURE-013 a set list can
+// have a second trial, its re-proposal's, which runs through the same states while the
+// old list stays set; any other trial on a catalog with a set list is history.
 export function trialState(db: DB, sample: { id: string }): TrialState {
+  if (db.prepare("SELECT 1 FROM subject_changes WHERE action = 'list_set' AND json_extract(new_json, '$.trial') = ? LIMIT 1").get(sample.id)) {
+    return "list_set";
+  }
   const setCount = (db.prepare("SELECT COUNT(*) AS n FROM subjects WHERE state = 'set'").get() as { n: number }).n;
-  if (setCount > 0) return "list_set";
+  if (setCount > 0 && openReproposal(db)?.trial?.id !== sample.id) return "list_set";
   if (!isComplete(db, runsOf(db, sample.id))) return "waiting_for_runs";
   return fixRoundRow(db, sample.id) ? "fix_round_used" : "fix_round_allowed";
 }
@@ -232,13 +239,21 @@ function thresholdsJson(t: Thresholds) {
 // Sets every proposed subject and writes the one `list_set` log row. `asked_by` is
 // `run` when the run that completed the trial set it at once, `agent` from `subjects
 // set`. Runs inside the caller's transaction.
+// FEATURE-013: when the trial is an open re-proposal's, the staged list replaces the set
+// list (`replaceList`), and the record says what was kept, added and dropped.
 function setList(db: DB, sampleId: string, askedBy: "run" | "agent", thresholds: Thresholds | null): { subjects: number; retired: number } {
   const now = Date.now();
-  const ids = (db.prepare("SELECT id FROM subjects WHERE state = 'proposed' ORDER BY id").all() as Array<{ id: string }>).map((r) => r.id);
+  const rp = openReproposal(db);
+  const replacing = rp && rp.trial?.id === sampleId ? rp : null;
+  const ids = replacing
+    ? replacing.staged.map((s) => s.id)
+    : (db.prepare("SELECT id FROM subjects WHERE state = 'proposed' ORDER BY id").all() as Array<{ id: string }>).map((r) => r.id);
   const figures = trialFigures(db, sampleId);
   const fix = fixRoundRow(db, sampleId);
   const retired = fix ? (JSON.parse(fix.new_json) as { retired_ids?: string[] }).retired_ids?.length ?? 0 : 0;
-  db.prepare("UPDATE subjects SET state = 'set', updated_at = ? WHERE state = 'proposed'").run(now);
+  let replaced: Replaced | null = null;
+  if (replacing) replaced = replaceList(db, replacing, now);
+  else db.prepare("UPDATE subjects SET state = 'set', updated_at = ? WHERE state = 'proposed'").run(now);
   const record: Record<string, unknown> = {
     trial: sampleId,
     subject_ids: ids,
@@ -247,10 +262,17 @@ function setList(db: DB, sampleId: string, askedBy: "run" | "agent", thresholds:
     fix_round_used: fix !== undefined,
   };
   if (thresholds) record.thresholds = thresholdsJson(thresholds);
+  if (replaced) {
+    record.reproposal = true;
+    record.replaced = replaced;
+  }
   db.prepare(
     `INSERT INTO subject_changes (changed_at, action, subject_id, old_json, new_json, asked_by)
      VALUES (?, 'list_set', NULL, NULL, ?, ?)`
   ).run(now, JSON.stringify(record), askedBy);
+  // Set subjects are the ones search knows (FEATURE-009): their names and topic saves
+  // show from this moment.
+  syncSubjectFts(db);
   return { subjects: ids.length, retired };
 }
 
@@ -348,11 +370,18 @@ function loadTrial(db: DB, sample: { id: string; created_at: number }): { trial:
   const saves = loadSampleSaves(db, sample.id, paths);
   const build = buildSaveIds(db);
   const subject = db.prepare("SELECT id, name, for_note, not_for_note FROM subjects WHERE id = ?");
+  // A re-proposal's trial reads names and notes from its staged list (the fix round's
+  // over the first), since kept subjects still carry the set list's in the table.
+  const rp = openReproposal(db);
+  const staged = new Map<string, { name: string; for: string; not_for: string }>();
+  if (rp && rp.trial?.id === sample.id) for (const s of [...rp.original, ...rp.staged]) staged.set(s.id, s);
   const runs = runsOf(db, sample.id).map((r) => ({
     run: r.run_number,
     fresh_context: r.fresh_context === null ? null : r.fresh_context === 1,
     tags_in: tagsIn(db, r.id),
     list_order: (JSON.parse(r.list_order_json) as string[]).map((id) => {
+      const p = staged.get(id);
+      if (p) return { id, name: p.name, for: p.for, not_for: p.not_for };
       const s = subject.get(id) as { id: string; name: string; for_note: string | null; not_for_note: string | null } | undefined;
       return { id, name: s?.name ?? id, for: s?.for_note ?? null, not_for: s?.not_for_note ?? null };
     }),
@@ -393,14 +422,19 @@ export function cmdSubjectsTrial(opts: { size?: string; run?: string; json?: boo
   let loaded: ReturnType<typeof loadTrial> | undefined;
   let refusal: string | null = null;
   try {
-    const existing = findTrialSample(db);
+    // FEATURE-013: an open re-proposal has its own trial, drawn once like the first,
+    // over its staged list; the set list's trial is history by then.
+    const rp = openReproposal(db);
+    const existing = rp ? rp.trial ?? undefined : findTrialSample(db);
     if (existing) {
       const stored = (db.prepare("SELECT COUNT(*) AS n FROM sample_saves WHERE sample_id = ?").get(existing.id) as { n: number }).n;
       // Drawn once: a second draw would leave recorded runs about other saves.
       if (size !== undefined && size !== stored) refusal = `A trial sample of ${stored} saves already exists; a trial is drawn once.`;
       else loaded = loadTrial(db, existing);
     } else {
-      const proposed = (db.prepare("SELECT id FROM subjects WHERE state = 'proposed'").all() as Array<{ id: string }>).map((r) => r.id);
+      const proposed = rp
+        ? rp.staged.map((s) => s.id)
+        : (db.prepare("SELECT id FROM subjects WHERE state = 'proposed'").all() as Array<{ id: string }>).map((r) => r.id);
       if (proposed.length === 0) {
         refusal = "There is no proposed list yet; store one with `pre-kompl subjects propose` first.";
       } else {
@@ -559,7 +593,8 @@ export function cmdSubjectsTrialTags(
   let out: { results: TagResult[]; completed: ReturnType<typeof completeTrial> | null; state: TrialState } | null = null;
   try {
     // The gates run in a fixed order; the first that holds is the only message.
-    const sample = findTrialSample(db);
+    const rp = openReproposal(db);
+    const sample = rp ? rp.trial ?? undefined : findTrialSample(db);
     const runs = sample ? runsOf(db, sample.id) : [];
     const thisRun = runs.find((r) => r.run_number === input.run);
     const run2 = runs.find((r) => r.run_number === 2);
@@ -580,7 +615,10 @@ export function cmdSubjectsTrialTags(
       const saveIds = (db.prepare("SELECT instance_id FROM sample_saves WHERE sample_id = ? ORDER BY position").all(sample.id) as Array<{ instance_id: string }>)
         .map((r) => r.instance_id);
       const inTrial = new Set(saveIds);
-      const proposed = db.prepare("SELECT id, name FROM subjects WHERE state = 'proposed'").all() as Array<{ id: string; name: string }>;
+      // A re-proposal's runs answer with its staged list: kept ids are still set subjects.
+      const proposed = rp
+        ? rp.staged.map((s) => ({ id: s.id, name: s.name }))
+        : (db.prepare("SELECT id, name FROM subjects WHERE state = 'proposed'").all() as Array<{ id: string; name: string }>);
       const byId = new Map(proposed.map((s) => [s.id, s]));
       const byName = new Map(proposed.map((s) => [norm(s.name), s]));
       const seen = new Set<string>();
@@ -725,7 +763,8 @@ export function cmdSubjectsSingleRun(opts: { json?: boolean } & ThresholdOpts = 
   let problems: Problem[] = [];
   let out: { completed: ReturnType<typeof completeTrial> | null; state: TrialState } | null = null;
   try {
-    const sample = findTrialSample(db);
+    const rp = openReproposal(db);
+    const sample = rp ? rp.trial ?? undefined : findTrialSample(db);
     const runs = sample ? runsOf(db, sample.id) : [];
     const run2 = runs.find((r) => r.run_number === 2);
     if (!sample || !run2) {
@@ -775,10 +814,22 @@ export function cmdSubjectsSet(opts: { json?: boolean } = {}): void {
   try {
     const setCount = (db.prepare("SELECT COUNT(*) AS n FROM subjects WHERE state = 'set'").get() as { n: number }).n;
     const proposed = (db.prepare("SELECT COUNT(*) AS n FROM subjects WHERE state = 'proposed'").get() as { n: number }).n;
-    const sample = findTrialSample(db);
+    const rp = openReproposal(db);
+    const sample = rp ? rp.trial ?? undefined : findTrialSample(db);
     // list_is_set before no_proposed_list: once set, no subject is proposed, and the
-    // truer message is that the list is already set.
-    if (setCount > 0) {
+    // truer message is that the list is already set. An open re-proposal (FEATURE-013)
+    // is set the same way, after its own trial.
+    if (rp && !sample) {
+      problems = [{ rule: "no_trial", message: "The new list is set only after its trial; draw it with `pre-kompl subjects trial` first." }];
+    } else if (rp && sample && trialState(db, sample) === "waiting_for_runs") {
+      problems = [{ rule: "trial_not_complete", message: "The trial is not complete; send both runs (or run 1 and `pre-kompl subjects single-run`) first." }];
+    } else if (rp && sample) {
+      let set: { subjects: number; retired: number } | null = null;
+      db.transaction(() => {
+        set = setList(db, sample.id, "agent", null);
+      })();
+      out = { set: set!, state: trialState(db, sample), figures: trialFigures(db, sample.id) };
+    } else if (setCount > 0) {
       problems = [{ rule: "list_is_set", message: "The list is already set; change it through corrections." }];
     } else if (proposed === 0) {
       problems = [{ rule: "no_proposed_list", message: "There is no proposed list yet; store one with `pre-kompl subjects propose` first." }];

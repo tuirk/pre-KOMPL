@@ -428,3 +428,107 @@ Evidence limitations: Cursor rows not run (FU-022); hand checks carried
 Blockers / decisions: D-017
 Continuity IDs updated: FU-009, FU-022 to FU-026, MT-005 to MT-007, D-017
 Next: /week-start (week 02)
+
+## 2026-12-22 19:45
+
+Command: /week-start
+Session type: week start
+Feature / tasks: week-02 queue FEATURE-006, 009, 010, 013 (lane A); FEATURE-012, 030 (lane B); stretch FEATURE-022
+Summary: backlog_week after the MVP was validated (D-017). Sprint goal: subjects stay current and searchable (M3), with the Claude Code plugin and pi package in a side lane. The owner approved the queue ("Approve") and asked not to be stopped unless needed. Weekly branch week-02-subjects-current created from main at 115fdee.
+Changed files: week-plan.md, state.json, handoff.md, session-log.md
+Verification: none (week start runs no checks)
+Evidence limitations: none
+Blockers / decisions: none
+Continuity IDs updated: none
+Next: /feature-orchestrator
+
+## 2026-12-22 19:56
+
+Command: /feature-orchestrator (feature_close FEATURE-012)
+Session type: feature delivery (lanes A and B, D-011)
+Feature / tasks: FEATURE-012 (TASK-032, TASK-033) closed; FEATURE-006 building
+Summary: Planner runs 01 for FEATURE-006 and FEATURE-012 (both Ready for builder), builder run 02 for FEATURE-012 Complete (S1 to S4 and the regression passed), FEATURE-012 squash-merged into week-02-subjects-current. Builder run 02 for FEATURE-006 still running.
+Changed files: src/subject-digest.ts (new), src/cli.ts, src/subject-list.ts, skills, README, subject-design.md, project records
+Verification: npm run typecheck exit 0 with the squash staged
+Evidence limitations: reviewer and detect_changes at week close (D-011); MT-008 manual
+Blockers / decisions: none
+Continuity IDs updated: FU-030, FU-031, MT-008
+Next: FEATURE-030 (lane B), then FEATURE-006 close (lane A)
+
+## 2026-12-22 20:02
+
+Command: /feature-orchestrator (feature_close FEATURE-006)
+Session type: feature delivery (lanes A and B, D-011)
+Feature / tasks: FEATURE-006 (TASK-015, TASK-016, TASK-017, TASK-030) closed
+Summary: Builder run 02 Complete (S0 to S7 and R1 passed, every per-kind undo diff empty). The weekly branch (FEATURE-012) was merged into the feature branch to join both src/cli.ts blocks, then FEATURE-006 squash-merged into week-02-subjects-current. FEATURE-030 research run 01 running in lane B.
+Changed files: src/subject-corrections.ts (new), src/cli.ts, subject-design.md, README, AGENTS.md, project records
+Verification: npm run typecheck exit 0 with the squash staged
+Evidence limitations: reviewer and detect_changes at week close (D-011); state_changed refusal code-read only
+Blockers / decisions: none
+Continuity IDs updated: FU-017, FU-019, FU-020, FU-023, FU-027
+Next: FEATURE-009 (lane A), FEATURE-030 planning (lane B)
+
+## 2026-12-22 20:26
+
+Command: /feature-orchestrator (feature_close FEATURE-030)
+Session type: feature delivery (lanes A and B, D-011)
+Feature / tasks: FEATURE-030 (TASK-044, TASK-045) closed; lane B done
+Summary: Researcher run 01 (Complete), planner run 02 (Ready), builder run 03 Complete: the plugin (skills/ as the plugin root) loads with --plugin-dir and its skill ran pre-kompl search in one claude -p run (about 0.48 USD of plan usage); pi 1.11.0 in a scratch prefix listed the skill with no model or sign-in. The skill frontmatter had not parsed since week 01 (LL-001), fixed. FEATURE-009 builder run 02 still running in lane A. The owner asked for a page of what is built; it was made as a private artifact.
+Changed files: skills/.claude-plugin/plugin.json (new), SKILL.md, package.json, README, docs/decisions/agent-plugin-layout.md, project records
+Verification: npm run typecheck exit 0 with the squash staged
+Evidence limitations: reviewer and detect_changes at week close (D-011); marketplace route untested (FU-035)
+Blockers / decisions: none
+Continuity IDs updated: FU-035, LL-001, FU-021, QUIRK-003, R-001
+Next: FEATURE-009 close, then FEATURE-010 (lane A)
+
+## 2026-12-22 20:42
+
+Command: /feature-orchestrator (feature_close FEATURE-009)
+Session type: feature delivery (lane A, D-011)
+Feature / tasks: FEATURE-009 (TASK-022, TASK-023) closed
+Summary: Planner run 01 (Ready), builder run 02 Complete (S0 to S5 passed): subject names in the search index (FTS version 3), `search --subject` with origins and unsure saves apart, subject facet counts, and a sync in every subject writer. Found a pre-existing crash (keyword with --folder, FU-036) and a slight reorder of near-tied keyword results once subject names are indexed (left for the week reviewer).
+Changed files: src/db.ts, src/search.ts, src/commands.ts, src/cli.ts, four subject modules, README, AGENTS.md, subject-design.md, project records
+Verification: npm run typecheck exit 0 with the squash staged
+Evidence limitations: reviewer and detect_changes at week close (D-011)
+Blockers / decisions: none
+Continuity IDs updated: FU-031 (closed), FU-032, FU-033, FU-036
+Next: FEATURE-010 (lane A)
+
+## 2026-12-22 21:55
+
+Command: /feature-orchestrator (feature_close FEATURE-010)
+Session type: feature delivery (lane A, D-011)
+Feature / tasks: FEATURE-010 (TASK-024, TASK-025, TASK-026) closed
+Summary: Planner run 01 (Ready), builder run 02 Complete (S0 to S4 passed): after an import, known spellings join their subject, new words wait in `subjects new-words` and new saves in the queue, with both counts in the summary and `status`; agent tags follow merges and return to the queue on split or retire, logged and undone with the correction; `subjects list --out` exports the list. Haiku MVP rows rerun with the fixed skill (65.3% and 70.7% right, FU-021).
+Changed files: src/subject-import.ts (new), subject-corrections.ts, subject-list.ts, commands.ts, orchestrator.ts, cli.ts, types.ts, subject-tagging.ts, subject-digest.ts, README, AGENTS.md, subject-design.md, project records
+Verification: npm run typecheck exit 0 with the squash staged
+Evidence limitations: reviewer and detect_changes at week close (D-011); FU-027 bridge case and a forced import-step failure not smoked
+Blockers / decisions: none
+Continuity IDs updated: FU-021, FU-027 (closed), FU-039
+Next: FEATURE-013 (lane A, last), then /week-close
+
+## 2026-12-22 23:05
+
+Command: /feature-orchestrator (feature_close FEATURE-013)
+Session type: feature delivery (lane A, D-011)
+Feature / tasks: FEATURE-013 (TASK-034, TASK-035, TASK-036) closed; every committed Feature of week-02 closed
+Summary: Planner run 01 (Ready), builder run 02 Complete (S0 to S4 passed): wished-for subjects become new subjects through the list rules (logged, undoable), the re-tag offer and `--retag` batches that replace live tags and restore them on undo, at most two retries of an unsure save, upkeep runs that retire a subject empty at two runs in a row, and one new proposal on a set list through its own trial and fix round. MVP rows rerun 4x per model (FU-021, FU-040).
+Changed files: src/subject-upkeep.ts (new), src/subject-reproposal.ts (new), subject-tagging.ts, subject-corrections.ts, subject-list.ts, subject-trial.ts, subject-digest.ts, cli.ts, README, AGENTS.md, subject-design.md, project records
+Verification: npm run typecheck exit 0 with the squash staged
+Evidence limitations: reviewer and detect_changes at week close (D-011); topic-word paths, re-tag undo through `subjects undo` and kept_user_changes not smoked
+Blockers / decisions: none
+Continuity IDs updated: FU-019, FU-021, FU-030, FU-032, FU-038, FU-040, FU-041, FU-042, FU-043
+Next: /week-close
+
+## 2026-12-22 23:30
+
+Command: /week-close (week-02)
+Session type: week close
+Feature / tasks: FEATURE-012, 006, 030, 009, 010, 013 (all Done); fix(FU-036)
+Summary: Two week reviewers (parts 1 and 2: pass with findings) and the auditor (Ready with accepted risks), no blocker. FU-036 fixed before the merge. Owner approved the squash merge into main (no push), the Amendment 3 records in the week commit, and D-036 (her undo protects). Same evening: MVP reruns 4x per model (FU-021), unsure and taxonomy research, run diagnosis, README draft and review, and the method-v4 plan; PRD Amendment 3 approved (D-018 to D-035).
+Changed files: src/search.ts (FU-036), project records (week-close.md, handoff, state, roadmap, health, followups, decisions, manual-tests, prd.md, six Feature records)
+Verification: npm run typecheck exit 0 at b393309 and with the squash staged on main
+Evidence limitations: manual checks MT-006 to MT-009 carried; plugin load in her own setup not re-run (MT-009)
+Blockers / decisions: none
+Continuity IDs updated: FU-019, FU-021, FU-027, FU-030, FU-031, FU-032, FU-035, FU-036, FU-038, FU-040, FU-052 (another session), FU-053 to FU-056, LL-001, D-018 to D-036, MT-003, MT-004, MT-009
+Next: /breakdown for Amendment 3, then /week-start week 03

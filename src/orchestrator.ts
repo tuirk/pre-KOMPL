@@ -13,6 +13,7 @@ import { ingestYouTube } from "./sources/youtube.js";
 import { ingestGithub } from "./sources/github.js";
 import { ingestTwitter, ingestTwitterFromBookmarks } from "./sources/twitter.js";
 import { ingestWeb } from "./sources/web.js";
+import { afterImport } from "./subject-import.js";
 
 // Pre-classify a file by content sniffing.
 export function classifyFile(path: string): FileClassification {
@@ -177,7 +178,17 @@ export async function ingestFolder(
   }
   if (byPipe.web.length > 0)     await ingestWeb(ctx, byPipe.web);
 
-  // 5. Summary
+  // 5. The subject step (FEATURE-010), once every pipeline has written its rows. It runs
+  // in its own transaction and only adds: if it fails, the saves above stay stored
+  // (never-drop) and the next ingest runs the step again.
+  let subjects: IngestSummary["subjects"] = null;
+  try {
+    subjects = afterImport(db, startedAt);
+  } catch (e: any) {
+    console.error(`\nWarning: the subject step after the import failed (${e?.message ?? e}). The saves are stored; the next ingest runs the step again.`);
+  }
+
+  // 6. Summary
   const summary: IngestSummary = {
     files_processed: ctx.filesProcessed,
     files_skipped: ctx.filesSkipped,
@@ -192,6 +203,7 @@ export async function ingestFolder(
       ...(ctx.githubRequestsUsed > 0 ? { github_requests: ctx.githubRequestsUsed } : {}),
       ...(ctx.firecrawlCreditsUsed > 0 ? { firecrawl_credits: ctx.firecrawlCreditsUsed } : {}),
     },
+    subjects,
   };
   ctx.emit({ kind: "ingest_done", summary });
   db.close();

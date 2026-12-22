@@ -6,6 +6,7 @@
 // Zero-result fallback: drop rightmost AND token, then OR across remaining tokens.
 
 import type { DB } from "./db.js";
+import { hasSubjectTables, subjectLinks, subjectLinksSql } from "./db.js";
 import { expandKindFilter } from "./kinds.js";
 
 export interface SearchOptions {
@@ -18,8 +19,13 @@ export interface SearchOptions {
     topic_prefix?: string[];
     ingest_status?: string[];
     partial_reason?: string[];
+    // A set subject's id (the caller resolves names). `unsure` is internal: the
+    // second pass that lists unsure tags apart.
+    subject?: { id: string; unsure: boolean };
   };
 }
+
+export interface HitSubject { id: string; name: string; origin: "topic" | "agent"; unsure: boolean }
 
 export interface SearchHit {
   instance_id: string;
@@ -34,6 +40,8 @@ export interface SearchHit {
   folder_paths: string[];
   topics: string[];
   bm25_rank: number;
+  // Set subjects only, read live from the subject tables: sure first, then by name.
+  subjects: HitSubject[];
 }
 
 export interface FacetCounts {
@@ -42,6 +50,8 @@ export interface FacetCounts {
   folder: Array<{ path: string; count: number }>;
   creator: Array<{ name: string; count: number }>;
   topic: Array<{ name: string; count: number }>;
+  // Saves per set subject through sure links (topic words and sure tags).
+  subject: Array<{ id: string; name: string; count: number }>;
 }
 
 export type RelaxedMode = "none" | "drop_token" | "or";
@@ -57,6 +67,11 @@ export interface SearchResult {
   // filter. 0 when the caller set --status explicitly.
   hidden_partial_count: number;
   facets: FacetCounts;
+  // With --subject: the subject, and the saves tagged unsure with it (and not sure
+  // through another link), kept apart from `items`. null / [] / 0 otherwise.
+  subject: { id: string; name: string } | null;
+  unsure_items: SearchHit[];
+  unsure_count: number;
 }
 
 // Anything that isn't a letter, digit or combining mark becomes a space. That
@@ -158,12 +173,30 @@ function buildFilterJoins(
     extraParams.push(...f.topic_prefix);
   }
 
+  if (f.subject) {
+    const c = subjectClause("f.instance_id", f.subject);
+    extraWhere.push(c.sql);
+    extraParams.push(...c.params);
+  }
+
   return {
     joins: joins.join("\n      "),
     extraWhere,
     extraParams,
     needsDistinct: joins.length > 0,
   };
+}
+
+// Only ever in extraWhere or the browse WHERE, never in buildWhere: qualifyFtsWhere
+// rewrites bare `source`/`kind`/... and would break the links SQL inside.
+// Sure mode: a sure link to the subject. Unsure mode: an unsure tag with it and no
+// sure link, so one save never shows in both lists.
+function subjectClause(col: string, s: { id: string; unsure: boolean }): { sql: string; params: unknown[] } {
+  const linked = (unsure: 0 | 1) =>
+    `${col} IN (SELECT sl.instance_id FROM (${subjectLinksSql()}) sl WHERE sl.subject_id = ? AND sl.unsure = ${unsure})`;
+  return s.unsure
+    ? { sql: `(${linked(1)} AND NOT ${linked(0)})`, params: [s.id, s.id] }
+    : { sql: linked(0), params: [s.id] };
 }
 
 function combineWhere(base: string, extra: string[]): string {
@@ -193,12 +226,57 @@ export function searchCatalog(
     (filters.creator_prefix !== undefined && filters.creator_prefix.length > 0) ||
     (filters.topic_prefix !== undefined && filters.topic_prefix.length > 0) ||
     (filters.partial_reason !== undefined && filters.partial_reason.length > 0) ||
-    (filters.ingest_status !== undefined);
+    (filters.ingest_status !== undefined) ||
+    (filters.subject !== undefined);
 
   if (!rawTrimmed && !hasActiveFilters) {
     return emptyResult(query, "");
   }
 
+  const result = runSearch(db, query, filters, statusFilter, limit, hasActiveFilters);
+
+  // The unsure pass runs the same query (as executed, after any relaxation) and the
+  // same filters, so the two lists differ only in how the save holds the subject.
+  const subject = filters.subject;
+  if (subject && hasSubjectTables(db)) {
+    const unsureFilters = { ...filters, subject: { id: subject.id, unsure: true } };
+    const u = result.query_executed
+      ? runFtsSearch(db, result.query_executed, unsureFilters, statusFilter, limit)
+      : browseHits(db, unsureFilters, statusFilter, limit);
+    result.unsure_items = u.hits;
+    result.unsure_count = u.count;
+    const row = db.prepare("SELECT id, name FROM subjects WHERE id = ?").get(subject.id) as { id: string; name: string } | undefined;
+    result.subject = row ?? null;
+  }
+  attachSubjects(db, [...result.items, ...result.unsure_items]);
+  return result;
+}
+
+// One scoped read over the hit ids; a save with no set subject gets [].
+function attachSubjects(db: DB, hits: SearchHit[]): void {
+  if (hits.length === 0) return;
+  const per = new Map<string, HitSubject[]>();
+  for (const l of subjectLinks(db, [...new Set(hits.map((h) => h.instance_id))])) {
+    const arr = per.get(l.instance_id) ?? [];
+    arr.push({ id: l.subject_id, name: l.name, origin: l.origin, unsure: l.unsure });
+    per.set(l.instance_id, arr);
+  }
+  for (const h of hits) {
+    h.subjects = (per.get(h.instance_id) ?? []).sort(
+      (a, b) => Number(a.unsure) - Number(b.unsure) || a.name.localeCompare(b.name) || a.origin.localeCompare(b.origin)
+    );
+  }
+}
+
+function runSearch(
+  db: DB,
+  query: string,
+  filters: NonNullable<SearchOptions["facet_filters"]>,
+  statusFilter: string[],
+  limit: number,
+  hasActiveFilters: boolean
+): SearchResult {
+  const rawTrimmed = query.trim();
   let ftsQuery = buildFtsQuery(rawTrimmed);
   if (!ftsQuery) {
     if (hasActiveFilters) {
@@ -257,6 +335,9 @@ export function searchCatalog(
       ? runFtsSearch(db, ftsQuery, filters, ["partial"], 0).count
       : 0,
     facets,
+    subject: null,
+    unsure_items: [],
+    unsure_count: 0,
   };
 }
 
@@ -346,6 +427,7 @@ function runFtsSearch(
     folder_paths: folderMap.get(r.instance_id) ?? [],
     topics: parseTopics(r.topics),
     bm25_rank: r.bm25_rank,
+    subjects: [],
   }));
 
   return { hits, count };
@@ -375,15 +457,7 @@ function runFilterOnlyBrowse(
   limit: number,
   rawQuery: string
 ): SearchResult {
-  // buildBrowseWhere already applies folder, creator and topic filters.
-  const { sql: fullWhere, params: allParams } = buildBrowseWhere(filters, statusFilter);
-
-  const countSql = `
-    SELECT COUNT(*) AS c
-    FROM instances i
-    WHERE ${fullWhere}
-  `;
-  const count = (db.prepare(countSql).get(...allParams) as { c: number }).c;
+  const { hits, count } = browseHits(db, filters, statusFilter, limit);
 
   // Same "what did the ok-only default hide" count as the FTS path. Recursing
   // with an explicit status keeps the count SQL in one place.
@@ -401,8 +475,43 @@ function runFilterOnlyBrowse(
       count,
       hidden_partial_count,
       facets: emptyFacets(),
+      subject: null,
+      unsure_items: [],
+      unsure_count: 0,
     };
   }
+
+  return {
+    query_raw: rawQuery,
+    query_executed: "",
+    relaxed: false,
+    relaxed_mode: "none",
+    items: hits,
+    count,
+    hidden_partial_count,
+    facets: computeBrowseFacets(db, filters, statusFilter),
+    subject: null,
+    unsure_items: [],
+    unsure_count: 0,
+  };
+}
+
+function browseHits(
+  db: DB,
+  filters: NonNullable<SearchOptions["facet_filters"]>,
+  statusFilter: string[],
+  limit: number
+): { hits: SearchHit[]; count: number } {
+  // buildBrowseWhere already applies folder, creator and topic filters.
+  const { sql: fullWhere, params: allParams } = buildBrowseWhere(filters, statusFilter);
+
+  const countSql = `
+    SELECT COUNT(*) AS c
+    FROM instances i
+    WHERE ${fullWhere}
+  `;
+  const count = (db.prepare(countSql).get(...allParams) as { c: number }).c;
+  if (count === 0 || limit === 0) return { hits: [], count };
 
   const hitsSql = `
     SELECT
@@ -444,18 +553,10 @@ function runFilterOnlyBrowse(
     folder_paths: folderMap.get(r.instance_id) ?? [],
     topics: parseTopicsFromPayload(r.source_payload_json),
     bm25_rank: 0,
+    subjects: [],
   }));
 
-  return {
-    query_raw: rawQuery,
-    query_executed: "",
-    relaxed: false,
-    relaxed_mode: "none",
-    items: hits,
-    count,
-    hidden_partial_count,
-    facets: computeBrowseFacets(db, filters, statusFilter),
-  };
+  return { hits, count };
 }
 
 function buildBrowseWhere(
@@ -497,6 +598,11 @@ function buildBrowseWhere(
     );
     where.push(`(${clauses.join(" OR ")})`);
     params.push(...filters.topic_prefix);
+  }
+  if (filters.subject) {
+    const c = subjectClause("i.id", filters.subject);
+    where.push(c.sql);
+    params.push(...c.params);
   }
   return { sql: where.join(" AND "), params };
 }
@@ -545,13 +651,37 @@ function computeBrowseFacets(
     LIMIT ?
   `).all(...topicWhere.params, TOP_N_FACET_VALUES) as Array<{ name: string; c: number }>;
 
+  let subjectFacet: FacetCounts["subject"] = [];
+  if (hasSubjectTables(db)) {
+    const subjectWhere = buildBrowseWhere(omitFilter(filters, "subject") ?? {}, statusFilter);
+    subjectFacet = subjectFacetRows(db.prepare(`
+      SELECT sl.subject_id AS id, sn.name AS name, COUNT(DISTINCT i.id) AS c
+      FROM instances i
+      JOIN (${subjectLinksSql()}) sl ON sl.instance_id = i.id AND sl.unsure = 0
+      JOIN subjects sn ON sn.id = sl.subject_id
+      WHERE ${subjectWhere.sql}
+      ${SUBJECT_FACET_TAIL}
+    `).all(...subjectWhere.params, TOP_N_FACET_VALUES));
+  }
+
   return {
     source: sourceFacet,
     kind: kindFacet,
     folder: folderRows.map((r) => ({ path: r.path, count: r.c })),
     creator: creatorRows.map((r) => ({ name: r.name, count: r.c })),
     topic: topicRows.map((r) => ({ name: r.name, count: r.c })),
+    subject: subjectFacet,
   };
+}
+
+// Count descending, then name, like the other facets' top values.
+const SUBJECT_FACET_TAIL = `
+      GROUP BY sl.subject_id, sn.name
+      ORDER BY c DESC, lower(sn.name), sl.subject_id
+      LIMIT ?`;
+
+function subjectFacetRows(rows: unknown[]): FacetCounts["subject"] {
+  return (rows as Array<{ id: string; name: string; c: number }>).map((r) => ({ id: r.id, name: r.name, count: r.c }));
 }
 
 function browseCountByColumn(
@@ -607,8 +737,12 @@ function computeFacets(
   if (!creatorJoinSql.includes("JOIN instances i")) {
     creatorJoinSql = creatorJoinSql
       ? `JOIN instances i ON i.id = f.instance_id\n      ${creatorJoinSql}`
-      : "JOIN instances i ON i.id = f.instance_id\n      JOIN authorities a ON a.id = i.creator_authority_id";
-  } else if (!creatorJoinSql.includes("JOIN authorities a")) {
+      : "JOIN instances i ON i.id = f.instance_id";
+  }
+  // The authorities join used to be added only when no other filter join existed, so a
+  // folder filter (which brings its own items join) left `a` undefined and the facet
+  // crashed with "no such column: a.preferred" (FU-036). Add it whenever it is missing.
+  if (!creatorJoinSql.includes("JOIN authorities a")) {
     creatorJoinSql += "\n      JOIN authorities a ON a.id = i.creator_authority_id";
   }
   const creatorFullWhere = combineWhere(creatorQualified, [
@@ -649,12 +783,31 @@ function computeFacets(
     LIMIT ?
   `).all(...topicParams, TOP_N_FACET_VALUES) as Array<{ name: string; c: number }>;
 
+  // The links join adds no params and its aliases (sl, sn, and s*/ss* inside) don't
+  // clash with the filter joins' (i, it, a).
+  let subjectFacet: FacetCounts["subject"] = [];
+  if (hasSubjectTables(db)) {
+    const subjectFilters = omitFilter(filters, "subject");
+    const subjectWhere = buildWhere(ftsQuery, subjectFilters, statusFilter);
+    const subjectFj = buildFilterJoins(subjectFilters);
+    subjectFacet = subjectFacetRows(db.prepare(`
+      SELECT sl.subject_id AS id, sn.name AS name, COUNT(DISTINCT f.instance_id) AS c
+      FROM instances_fts f
+      ${subjectFj.joins}
+      JOIN (${subjectLinksSql()}) sl ON sl.instance_id = f.instance_id AND sl.unsure = 0
+      JOIN subjects sn ON sn.id = sl.subject_id
+      WHERE ${combineWhere(qualifyFtsWhere(subjectWhere.sql), subjectFj.extraWhere)}
+      ${SUBJECT_FACET_TAIL}
+    `).all(...subjectWhere.params, ...subjectFj.extraParams, TOP_N_FACET_VALUES));
+  }
+
   return {
     source: sourceFacet,
     kind: kindFacet,
     folder: folderRows.map((r) => ({ path: r.path, count: r.c })),
     creator: creatorRows.map((r) => ({ name: r.name, count: r.c })),
     topic: topicRows.map((r) => ({ name: r.name, count: r.c })),
+    subject: subjectFacet,
   };
 }
 
@@ -698,7 +851,7 @@ function omitFilter(
 }
 
 function emptyFacets(): FacetCounts {
-  return { source: {}, kind: {}, folder: [], creator: [], topic: [] };
+  return { source: {}, kind: {}, folder: [], creator: [], topic: [], subject: [] };
 }
 
 function emptyResult(rawQuery: string, executedQuery: string): SearchResult {
@@ -711,5 +864,8 @@ function emptyResult(rawQuery: string, executedQuery: string): SearchResult {
     count: 0,
     hidden_partial_count: 0,
     facets: emptyFacets(),
+    subject: null,
+    unsure_items: [],
+    unsure_count: 0,
   };
 }

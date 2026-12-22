@@ -6,15 +6,17 @@
 // batch is one change-log row and can be undone as a whole. No network, no LLM, no
 // embedding (NFR-1): the agent's answers arrive as files.
 //
-// Tag intake writes subject_tags and subject_changes rows only. No save, item, title,
-// folder path, topic word or FTS row is touched; the search index holds no tags yet
-// (FEATURE-009).
+// Tag intake writes subject_tags and subject_changes rows, plus the subject_names
+// column of the FTS rows a batch or its undo touches, so sure tags show in keyword
+// search at once (FEATURE-009). No save, item, title, folder path or topic word is
+// touched. FEATURE-013 adds the re-tag offer (`queue --retag`, `tag --retag`): a re-tag
+// replaces the save's live tag, and undoing it puts the replaced tag back.
 import { randomUUID } from "node:crypto";
 import type { DB } from "./db.js";
-import { openDb } from "./db.js";
+import { openDb, syncSubjectFts } from "./db.js";
 import { loadConfig } from "./config.js";
 import { readInput } from "./subject-sample.js";
-import { checkTag, DEFAULT_MIN_OWN_TEXT, loadSaveEvidence, QUOTE_MIN_CHARS, quoteChars, type CheckedTag, type SaveEvidence } from "./subject-checks.js";
+import { checkQuote, checkTag, DEFAULT_MIN_OWN_TEXT, loadSaveEvidence, QUOTE_MIN_CHARS, quoteChars, type CheckedTag, type SaveEvidence } from "./subject-checks.js";
 import { coveredByTopicMapping, findTrialSample, trialAnswers, trialState, type Problem } from "./subject-trial.js";
 import { norm } from "./subject-list.js";
 
@@ -25,6 +27,9 @@ export const DEFAULT_QUEUE_LIMIT = 50;
 
 // The gates run in a fixed order; the first that holds is the only message.
 export function tagGate(db: DB): Problem | null {
+  // A set list is in use, whatever the newest trial is: during FEATURE-013's
+  // re-proposal the newest trial is the new list's, and the old list keeps working.
+  if (db.prepare("SELECT 1 FROM subjects WHERE state = 'set' LIMIT 1").get()) return null;
   const sample = findTrialSample(db);
   if (!sample) {
     return {
@@ -144,17 +149,115 @@ function batchRow(db: DB, batchId: string): BatchRow | undefined {
     .get(batchId) as BatchRow | undefined;
 }
 
+// ---- re-tags (FEATURE-013, FU-019) --------------------------------------------------
+
+export interface TagRow {
+  id: string; instance_id: string; subject_id: string | null; outcome: string; quote: string | null; wish: string | null;
+  made_by: string; trial_run_id: string | null; batch_id: string; created_at: number;
+}
+
+// A re-tag batch's `old_json` holds the rows it replaced; a plain batch's is NULL.
+function replacedRows(db: DB, changeId: number): TagRow[] | null {
+  const r = db.prepare("SELECT old_json FROM subject_changes WHERE id = ?").get(changeId) as { old_json: string | null } | undefined;
+  if (!r?.old_json) return null;
+  const old = JSON.parse(r.old_json) as { replaced?: TagRow[] };
+  return Array.isArray(old.replaced) ? old.replaced : null;
+}
+
+// FR-31's "at most twice": an answered retry is a live re-tag batch that replaced an
+// unsure tag of the save. Listing a save writes nothing, so only answers count, and an
+// undone re-tag batch gives its retry back.
+export const RETRY_LIMIT = 2;
+
+export function retriesOf(db: DB): Map<string, number> {
+  const out = new Map<string, number>();
+  const rows = db
+    .prepare("SELECT old_json FROM subject_changes WHERE action = 'tag_batch' AND undone_at IS NULL AND old_json IS NOT NULL")
+    .all() as Array<{ old_json: string }>;
+  for (const r of rows) {
+    const old = JSON.parse(r.old_json) as { replaced?: TagRow[] };
+    for (const t of old.replaced ?? []) if (t.outcome === "unsure") out.set(t.instance_id, (out.get(t.instance_id) ?? 0) + 1);
+  }
+  return out;
+}
+
+export type RetagReason = "retry" | "no_fit_after_new_subject" | "names_new_subject";
+
+export interface RetagEntry {
+  reasons: RetagReason[];
+  new_subjects: Array<{ id: string; name: string }>;
+  retries: number;
+  current: TagRow;
+}
+
+// The re-tag offer, over live batch tags only (FU-019: one per save). "New subject"
+// means a set subject added from wishes (origin `wish`) after the save's tag was
+// written; subjects from a re-proposal, a split or a correction are not offered here
+// (FU-042). A save names a new subject when the subject's name or one of its topic
+// words passes the quote check's whole-word loose match in the save's own text, so a
+// folder name never counts. An unsure save already retried twice is left out for every
+// reason and counted instead: it stays unsure (FR-31).
+export function retagOffer(db: DB): { offer: Map<string, RetagEntry>; retry_limit: number } {
+  const offer = new Map<string, RetagEntry>();
+  let retryLimit = 0;
+  const live = db.prepare("SELECT * FROM subject_tags WHERE batch_id IS NOT NULL ORDER BY instance_id").all() as TagRow[];
+  const fresh = db.prepare("SELECT id, name, created_at FROM subjects WHERE state = 'set' AND origin = 'wish' ORDER BY created_at, id").all() as Array<{
+    id: string; name: string; created_at: number;
+  }>;
+  const wordsOf = db.prepare("SELECT v.variant FROM topic_group_variants v JOIN topic_groups g ON g.id = v.group_id WHERE g.subject_id = ?");
+  const subjectsNew = fresh.map((w) => ({ ...w, words: [w.name, ...(wordsOf.all(w.id) as Array<{ variant: string }>).map((r) => r.variant)] }));
+  const retries = retriesOf(db);
+  const evidence = subjectsNew.length ? loadSaveEvidence(db, live.map((t) => t.instance_id)) : new Map<string, SaveEvidence>();
+  for (const t of live) {
+    const reasons: RetagReason[] = [];
+    const named = new Map<string, { id: string; name: string }>();
+    const newer = subjectsNew.filter((w) => w.created_at > t.created_at && w.id !== t.subject_id);
+    if (t.outcome === "unsure") reasons.push("retry");
+    if (t.outcome === "no_fit" && newer.length) {
+      reasons.push("no_fit_after_new_subject");
+      for (const w of newer) named.set(w.id, { id: w.id, name: w.name });
+    }
+    const ev = evidence.get(t.instance_id);
+    if (ev) {
+      const hits = newer.filter((w) => w.words.some((word) => checkQuote(word, ev).found_in !== null));
+      if (hits.length) {
+        reasons.push("names_new_subject");
+        for (const w of hits) named.set(w.id, { id: w.id, name: w.name });
+      }
+    }
+    if (reasons.length === 0) continue;
+    const n = retries.get(t.instance_id) ?? 0;
+    if (t.outcome === "unsure" && n >= RETRY_LIMIT) {
+      retryLimit++;
+      continue;
+    }
+    offer.set(t.instance_id, { reasons, new_subjects: [...named.values()], retries: n, current: t });
+  }
+  return { offer, retry_limit: retryLimit };
+}
+
 // Removes a whole batch's tags, so its saves are "not yet tagged" again, marks the
 // batch undone and logs the undo, in one transaction (nested in the caller's when
 // there is one). The tag rows go, but the `tag_batch` row keeps a full copy, so every
 // reader of live tags uses one rule (`batch_id IS NOT NULL`) with no "undone" filter
-// to forget. A batch only ever took untagged, uncovered saves, so removing its rows is
-// exactly the state before it, and no later batch can hold one of its saves.
+// to forget. A plain batch only ever took untagged, uncovered saves, so removing its
+// rows is exactly the state before it. Since FEATURE-010 a split or retire can return a
+// batch's saves to the queue and a later batch may tag them again; deleting by
+// `batch_id` still removes only this batch's rows, and the correction's undo skips the
+// tags of a batch undone in the meantime. A merge moves rows to another subject with
+// their batch_id, so they still go with their batch.
+//
+// A re-tag batch (FEATURE-013) replaced live tags, one per save (FU-019), and its
+// `old_json.replaced` keeps those rows in full. Undo puts each back with its own id,
+// unless its own batch was undone in the meantime or the save has a live tag again;
+// those are counted as not restored rather than guessed at.
 export function undoBatch(
   db: DB,
   batchId: string,
   askedBy: "user" | "agent"
-): { undone: true; tags_removed: number; saves: string[] } | { undone: false; problem: Problem } {
+):
+  | { undone: true; tags_removed: number; saves: string[]; restored: number; not_restored: number }
+  | { undone: false; problem: Problem } {
   const row = batchRow(db, batchId);
   if (!row) return { undone: false, problem: { rule: "unknown_batch", message: `There is no tag batch "${batchId}".` } };
   if (row.undone_at !== null) {
@@ -163,18 +266,42 @@ export function undoBatch(
       problem: { rule: "batch_already_undone", message: `Batch ${batchId} was already undone on ${new Date(row.undone_at).toISOString()}.` },
     };
   }
-  let result: { tags_removed: number; saves: string[] } = { tags_removed: 0, saves: [] };
+  let result = { tags_removed: 0, saves: [] as string[], restored: 0, not_restored: 0 };
   db.transaction(() => {
     const now = Date.now();
     const saves = (db.prepare("SELECT instance_id FROM subject_tags WHERE batch_id = ? ORDER BY instance_id").all(batchId) as Array<{ instance_id: string }>)
       .map((r) => r.instance_id);
     const removed = db.prepare("DELETE FROM subject_tags WHERE batch_id = ?").run(batchId).changes;
+    const replaced = replacedRows(db, row.id);
+    let restored = 0;
+    let notRestored = 0;
+    if (replaced) {
+      const undoneBatch = db.prepare("SELECT 1 FROM subject_changes WHERE action = 'tag_batch' AND batch_id = ? AND undone_at IS NOT NULL LIMIT 1");
+      const liveTag = db.prepare("SELECT 1 FROM subject_tags WHERE instance_id = ? AND batch_id IS NOT NULL LIMIT 1");
+      const subjectExists = db.prepare("SELECT 1 FROM subjects WHERE id = ?");
+      const ins = db.prepare(
+        `INSERT INTO subject_tags (id, instance_id, subject_id, outcome, quote, wish, made_by, trial_run_id, batch_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const t of replaced) {
+        if (undoneBatch.get(t.batch_id) || liveTag.get(t.instance_id) || (t.subject_id !== null && !subjectExists.get(t.subject_id))) {
+          notRestored++;
+          continue;
+        }
+        ins.run(t.id, t.instance_id, t.subject_id, t.outcome, t.quote, t.wish, t.made_by, t.trial_run_id, t.batch_id, t.created_at);
+        restored++;
+      }
+    }
     db.prepare("UPDATE subject_changes SET undone_at = ? WHERE id = ?").run(now, row.id);
+    const record: Record<string, unknown> = { batch: batchId, undoes_change_id: row.id, tags_removed: removed, saves };
+    if (replaced) Object.assign(record, { restored, not_restored: notRestored });
     db.prepare(
       `INSERT INTO subject_changes (changed_at, action, subject_id, old_json, new_json, asked_by, batch_id)
        VALUES (?, 'tag_batch_undo', NULL, NULL, ?, ?, ?)`
-    ).run(now, JSON.stringify({ batch: batchId, undoes_change_id: row.id, tags_removed: removed, saves }), askedBy, batchId);
-    result = { tags_removed: removed, saves };
+    ).run(now, JSON.stringify(record), askedBy, batchId);
+    result = { tags_removed: removed, saves, restored, not_restored: notRestored };
+    // Nested inside undoLast this runs twice; the second finds nothing to change.
+    syncSubjectFts(db);
   })();
   return { undone: true, ...result };
 }
@@ -229,11 +356,109 @@ interface QueueSave {
   partial_reason: string | null;
 }
 
+// The evidence the queue shows for each save, in the order given.
+function queueEvidence(db: DB, ids: string[]): Array<QueueSave & { folder: string }> {
+  const evidence = loadSaveEvidence(db, ids);
+  const kindOf = db.prepare("SELECT kind FROM instances WHERE id = ?");
+  return ids
+    .map((id) => evidence.get(id))
+    .filter((e): e is SaveEvidence => e !== undefined)
+    .map((e) => ({
+      id: e.id,
+      source: e.source,
+      kind: (kindOf.get(e.id) as { kind: string }).kind,
+      title: e.title,
+      description: e.description,
+      address: e.address,
+      folder_words: e.folder_words,
+      video_tags: e.video_tags,
+      ingest_status: e.ingest_status,
+      partial_reason: e.partial_reason,
+      folder: e.folder_paths[0]?.split("|").join(" > ") || "(no folder)",
+    }));
+}
+
+// The unsure reason lives in the batch's log row; read each batch once.
+function unsureReasons(db: DB): (batch: string, save: string) => BatchUnsureReason {
+  const reasons = new Map<string, Map<string, BatchUnsureReason>>();
+  return (batch, save) => {
+    if (!reasons.has(batch)) {
+      const row = batchRow(db, batch);
+      reasons.set(batch, new Map(row ? parseBatchRow(row).tags.map((t) => [t.save, t.unsure_reason]) : []));
+    }
+    return reasons.get(batch)!.get(save) ?? null;
+  };
+}
+
+// `pre-kompl subjects queue --retag [--limit <n>] [--json]` (FEATURE-013): the re-tag
+// offer, in instance-id order, with the queue's evidence and each save's live tag.
+function retagQueue(opts: { limit?: string; json?: boolean }): void {
+  const limit = opts.limit === undefined ? DEFAULT_QUEUE_LIMIT : wholeNumber("--limit", opts.limit, 1);
+  const db = openDb(loadConfig().dbPath);
+  let gate: Problem | null = null;
+  let json: Record<string, unknown> | null = null;
+  let lines: string[] = [];
+  try {
+    gate = tagGate(db);
+    if (!gate) {
+      const { offer, retry_limit } = retagOffer(db);
+      const ids = [...offer.keys()];
+      const shown = queueEvidence(db, ids.slice(0, limit));
+      const subjectName = db.prepare("SELECT name FROM subjects WHERE id = ?");
+      const reasonOf = unsureReasons(db);
+      const saves = shown.map(({ folder, ...s }) => {
+        const e = offer.get(s.id)!;
+        const c = e.current;
+        return {
+          ...s,
+          current: {
+            outcome: c.outcome,
+            subject_id: c.subject_id,
+            subject_name: c.subject_id ? (subjectName.get(c.subject_id) as { name: string } | undefined)?.name ?? null : null,
+            wish: c.wish,
+            unsure_reason: c.outcome === "unsure" ? reasonOf(c.batch_id, c.instance_id) : null,
+            batch: c.batch_id,
+          },
+          reasons: e.reasons,
+          new_subjects: e.new_subjects,
+          retries: e.retries,
+          folder,
+        };
+      });
+      json = {
+        list_state: "set",
+        offer: "retag",
+        remaining: ids.length,
+        shown: saves.length,
+        limit,
+        not_offered: { retry_limit },
+        subjects: setSubjects(db),
+        saves: saves.map(({ folder: _f, ...s }) => s),
+      };
+      lines = [`${ids.length} saves offered for re-tagging (showing ${saves.length}); ${retry_limit} unsure saves stay unsure after ${RETRY_LIMIT} retries`];
+      for (const s of saves) {
+        const now = s.current.subject_name ? `${s.current.outcome} "${s.current.subject_name}"` : s.current.outcome;
+        lines.push(`  ${s.id}  ${s.folder}  ${s.title ?? "(no title)"}  [now ${now}; ${s.reasons.join(", ")}]`);
+      }
+      lines.push(
+        "\n`pre-kompl subjects queue --retag --json` gives each save's evidence, its live tag and the set list; " +
+          "send the new answers with `pre-kompl subjects tag <file|-> --retag`."
+      );
+    }
+  } finally {
+    db.close();
+  }
+  if (gate || !json) return refuse(gate ? [gate] : [], opts.json, "no queue was shown", "shown");
+  if (opts.json) console.log(JSON.stringify(json, null, 2));
+  else for (const l of lines) console.log(l);
+}
+
 // `pre-kompl subjects queue [--limit <n>] [--json]`
 // The saves still to tag, in instance-id order so an agent that stopped sees the same
 // order next time. Trial-disagreed saves are not marked: the agent answers them like
 // any other save, and code makes them unsure.
-export function cmdSubjectsQueue(opts: { limit?: string; json?: boolean } = {}): void {
+export function cmdSubjectsQueue(opts: { limit?: string; json?: boolean; retag?: boolean } = {}): void {
+  if (opts.retag) return retagQueue(opts);
   const limit = opts.limit === undefined ? DEFAULT_QUEUE_LIMIT : wholeNumber("--limit", opts.limit, 1);
   const db = openDb(loadConfig().dbPath);
   let gate: Problem | null = null;
@@ -243,25 +468,7 @@ export function cmdSubjectsQueue(opts: { limit?: string; json?: boolean } = {}):
     if (!gate) {
       const untagged = [...saveSubjectStates(db).values()].filter((s) => s.state === "untagged").map((s) => s.instance_id);
       const shown = untagged.slice(0, limit);
-      const evidence = loadSaveEvidence(db, shown);
-      const kindOf = db.prepare("SELECT kind FROM instances WHERE id = ?");
-      const saves = shown
-        .map((id) => evidence.get(id))
-        .filter((e): e is SaveEvidence => e !== undefined)
-        .map((e) => ({
-          id: e.id,
-          source: e.source,
-          kind: (kindOf.get(e.id) as { kind: string }).kind,
-          title: e.title,
-          description: e.description,
-          address: e.address,
-          folder_words: e.folder_words,
-          video_tags: e.video_tags,
-          ingest_status: e.ingest_status,
-          partial_reason: e.partial_reason,
-          folder: e.folder_paths[0]?.split("|").join(" > ") || "(no folder)",
-        }));
-      out = { remaining: untagged.length, subjects: setSubjects(db), saves };
+      out = { remaining: untagged.length, subjects: setSubjects(db), saves: queueEvidence(db, shown) };
     }
   } finally {
     db.close();
@@ -350,19 +557,27 @@ interface BatchTag {
 }
 
 // `pre-kompl subjects tag <file|-> [--min-own-text <n>] [--json]`
-export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?: string } = {}): void {
+// With `--retag` (FEATURE-013) every save must be on the re-tag offer, and each new tag
+// replaces the save's live tag in the same transaction (FU-019: one live batch tag per
+// save); the replaced rows are logged in full in `old_json`, so `undo-batch` puts them
+// back. A re-tag is a fresh answer with the current list, so the trial-disagreed rule
+// is not applied to it.
+export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?: string; retag?: boolean } = {}): void {
   const minOwnText = opts.minOwnText === undefined ? DEFAULT_MIN_OWN_TEXT : wholeNumber("--min-own-text", opts.minOwnText, 0);
   const input = parseBatch(readInput(file));
   if (input.problems.length) refuse(input.problems, opts.json, "the batch was not stored", "stored");
+  const retag = opts.retag === true;
 
   const db = openDb(loadConfig().dbPath);
   let problems: Problem[] = [];
-  let out: { batch: string; results: Array<BatchTag & { partial_reason: string | null }>; remaining: number } | null = null;
+  let out: { batch: string; results: Array<BatchTag & { partial_reason: string | null }>; remaining: number; replaced: number } | null = null;
   try {
     const gate = tagGate(db);
     if (gate) {
       problems = [gate];
     } else {
+      const offered = retag ? retagOffer(db).offer : new Map<string, RetagEntry>();
+      const retries = retag ? retriesOf(db) : new Map<string, number>();
       const states = saveSubjectStates(db);
       const subjects = setSubjects(db);
       const byId = new Map(subjects.map((s) => [s.id, s]));
@@ -384,10 +599,22 @@ export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?
           problems.push({ rule: "covered_by_topic", message: `${t.save} already has a subject through its GitHub topic words; it is not tagged.` });
           continue;
         }
-        if (state.state !== "untagged") {
+        if (retag && !offered.has(t.save)) {
+          if (state.state === "unsure" && (retries.get(t.save) ?? 0) >= RETRY_LIMIT) {
+            problems.push({ rule: "retry_limit", message: `${t.save} stays unsure: it was retried twice with the list (FR-31).` });
+          } else if (state.state === "untagged") {
+            problems.push({ rule: "not_offered", message: `${t.save} is not tagged yet, so there is nothing to re-tag; send it in a plain batch (without --retag).` });
+          } else {
+            problems.push({ rule: "not_offered", message: `${t.save} is not on the re-tag offer; see \`pre-kompl subjects queue --retag\`.` });
+          }
+          continue;
+        }
+        if (!retag && state.state !== "untagged") {
           problems.push({
             rule: "already_tagged",
-            message: `${t.save} is already tagged in batch ${state.batch_id}; undo that batch first with \`pre-kompl subjects undo-batch ${state.batch_id}\`.`,
+            message:
+              `${t.save} is already tagged in batch ${state.batch_id}; undo that batch first with \`pre-kompl subjects undo-batch ${state.batch_id}\`, ` +
+              "or, if it is offered for re-tagging, answer it again through `pre-kompl subjects queue --retag` and `subjects tag --retag`.",
           });
           continue;
         }
@@ -425,7 +652,7 @@ export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?
 
       if (problems.length === 0) {
         const evidence = loadSaveEvidence(db, answers.map((a) => a.save));
-        const disagreed = trialDisagreed(db);
+        const disagreed = retag ? new Set<string>() : trialDisagreed(db);
         const results = answers.map((a) => {
           const ev = evidence.get(a.save)!;
           // FEATURE-007's checks, unchanged: the quote check, then the thin rule.
@@ -455,8 +682,23 @@ export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?
         });
         const batch = `bat_${randomUUID().slice(0, 12)}`;
         const count = (o: string) => results.filter((r) => r.outcome === o).length;
+        let replacedCount = 0;
         db.transaction(() => {
           const now = Date.now();
+          // A re-tag reads and deletes each save's live tag first, inside this
+          // transaction, so the save never holds two live tags.
+          const replaced = new Map<string, TagRow>();
+          if (retag) {
+            const liveOf = db.prepare("SELECT * FROM subject_tags WHERE instance_id = ? AND batch_id IS NOT NULL");
+            const del = db.prepare("DELETE FROM subject_tags WHERE id = ?");
+            for (const r of results) {
+              for (const t of liveOf.all(r.save) as TagRow[]) {
+                replaced.set(r.save, t);
+                del.run(t.id);
+              }
+            }
+            replacedCount = replaced.size;
+          }
           // made_by is written explicitly: batch tags are agent-made, apart from topic
           // mappings and from the user's corrections.
           const ins = db.prepare(
@@ -464,23 +706,34 @@ export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?
              VALUES (?, ?, ?, ?, ?, ?, 'agent', NULL, ?, ?)`
           );
           for (const r of results) ins.run(`tag_${randomUUID().slice(0, 12)}`, r.save, r.subject_id, r.outcome, r.quote, r.wish, batch, now);
-          // old_json is NULL: the state before a batch is always "not yet tagged" for
-          // every save in it (`already_tagged` and `covered_by_topic` make sure of that),
-          // so undo only removes the batch's rows. new_json keeps a full copy.
+          // A plain batch's old_json is NULL: the state before it is always "not yet
+          // tagged" for every save in it (`already_tagged` and `covered_by_topic` make
+          // sure of that), so undo only removes the batch's rows. A re-tag batch's holds
+          // the rows it replaced. new_json keeps a full copy.
           const record = {
             batch,
             made_by: "agent",
             min_own_text: minOwnText,
             trial: setListTrial(db),
-            tags: results.map(({ partial_reason: _p, ...t }) => t),
+            ...(retag ? { retag: true } : {}),
+            tags: results.map(({ partial_reason: _p, ...t }) => {
+              if (!retag) return t;
+              const old = replaced.get(t.save);
+              return {
+                ...t,
+                replaced: old ? { tag: old.id, outcome: old.outcome, subject_id: old.subject_id } : null,
+                offer: offered.get(t.save)?.reasons ?? [],
+              };
+            }),
             counts: { tags: results.length, subject: count("subject"), no_fit: count("no_fit"), unsure: count("unsure") },
           };
           db.prepare(
             `INSERT INTO subject_changes (changed_at, action, subject_id, old_json, new_json, asked_by, batch_id)
-             VALUES (?, 'tag_batch', NULL, NULL, ?, 'agent', ?)`
-          ).run(now, JSON.stringify(record), batch);
+             VALUES (?, 'tag_batch', NULL, ?, ?, 'agent', ?)`
+          ).run(now, retag ? JSON.stringify({ replaced: [...replaced.values()] }) : null, JSON.stringify(record), batch);
+          syncSubjectFts(db);
         })();
-        out = { batch, results, remaining: remainingCount(db) };
+        out = { batch, results, remaining: remainingCount(db), replaced: replacedCount };
       }
     }
   } finally {
@@ -488,12 +741,17 @@ export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?
   }
   if (!out) return refuse(problems, opts.json, "the batch was not stored", "stored");
 
-  const { batch, results, remaining } = out as { batch: string; results: Array<BatchTag & { partial_reason: string | null }>; remaining: number };
+  const { batch, results, remaining, replaced } = out as {
+    batch: string; results: Array<BatchTag & { partial_reason: string | null }>; remaining: number; replaced: number;
+  };
   const count = (o: string) => results.filter((r) => r.outcome === o).length;
   if (opts.json) {
     console.log(
       JSON.stringify(
-        { stored: true, batch, tags: results.length, subject: count("subject"), no_fit: count("no_fit"), unsure: count("unsure"), results, remaining },
+        {
+          stored: true, batch, ...(retag ? { retag: true, replaced } : {}),
+          tags: results.length, subject: count("subject"), no_fit: count("no_fit"), unsure: count("unsure"), results, remaining,
+        },
         null,
         2
       )
@@ -501,8 +759,8 @@ export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?
     return;
   }
   console.log(
-    `Stored batch ${batch}: ${results.length} tags (${count("subject")} with a subject, ${count("no_fit")} no subject fits, ${count("unsure")} unsure). ` +
-      `${remaining} saves still to tag.`
+    `Stored ${retag ? "re-tag " : ""}batch ${batch}: ${results.length} tags (${count("subject")} with a subject, ${count("no_fit")} no subject fits, ${count("unsure")} unsure)` +
+      `${retag ? `, replacing ${replaced} earlier tags` : ""}. ${remaining} saves still to tag.`
   );
   for (const r of results) {
     if (r.check === "quote_only_in_folder") console.log(`  ${r.save}: quote found only in a folder name; no subject fits, wish "${r.wish}" kept.`);
@@ -530,12 +788,27 @@ export function cmdSubjectsUndoBatch(batchId: string, opts: { json?: boolean } =
     db.close();
   }
   if (!res.undone) return refuse([res.problem], opts.json, "nothing was undone", "undone");
+  const r = res;
+  const restore = r.restored + r.not_restored > 0;
   if (opts.json) {
-    console.log(JSON.stringify({ undone: true, batch: batchId.trim(), tags_removed: res.tags_removed, remaining }, null, 2));
+    console.log(
+      JSON.stringify(
+        { undone: true, batch: batchId.trim(), tags_removed: r.tags_removed, ...(restore ? { restored: r.restored, not_restored: r.not_restored } : {}), remaining },
+        null,
+        2
+      )
+    );
+    return;
+  }
+  if (restore) {
+    console.log(
+      `Undid re-tag batch ${batchId.trim()}: ${r.tags_removed} tags removed, ${r.restored} earlier tags restored` +
+        `${r.not_restored ? `, ${r.not_restored} left out (their batch was undone or the save is tagged again)` : ""} (${remaining} saves still to tag).`
+    );
     return;
   }
   console.log(
-    `Undid batch ${batchId.trim()}: ${res.tags_removed} tags removed; those saves are not yet tagged again (${remaining} saves still to tag).`
+    `Undid batch ${batchId.trim()}: ${r.tags_removed} tags removed; those saves are not yet tagged again (${remaining} saves still to tag).`
   );
 }
 

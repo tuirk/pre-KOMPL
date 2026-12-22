@@ -1,6 +1,6 @@
 ---
 name: pre-kompl-search
-description: Use when the user asks about content in their pre-kompl catalog — saved bookmarks across YouTube, GitHub, Twitter, and web pages. Triggers include "what X do I have", "find my saved Y", "tools for Z", "did I bookmark anything about W", "show me my repos for", "videos I saved on", and similar questions about previously-bookmarked content. Also use it to build and look after the catalog's subject list: "build a subject list", "sort my saves by subject", "tag my bookmarks by subject", "organize my saves into subjects", and requests to rename, merge, split or undo subjects or tag batches. Catalog is a SQLite DB at $PRE_KOMPL_DB or ~/.pre-kompl/catalog.db.
+description: Use when the user asks about content in their pre-kompl catalog — saved bookmarks across YouTube, GitHub, Twitter, and web pages. Triggers include "what X do I have", "find my saved Y", "tools for Z", "did I bookmark anything about W", "show me my repos for", "videos I saved on", and similar questions about previously-bookmarked content. Also use it to build and look after the catalog's subject list, such as "build a subject list", "sort my saves by subject", "tag my bookmarks by subject", "organize my saves into subjects", and requests to rename, merge, split or undo subjects or tag batches. Catalog is a SQLite DB at $PRE_KOMPL_DB or ~/.pre-kompl/catalog.db.
 ---
 
 # pre-kompl catalog search
@@ -18,7 +18,7 @@ The catalog is shaped for both: descriptive metadata (title, creator, URL) serve
 
 ## The primary tool: `pre-kompl search`
 
-Almost every catalog question goes through one CLI command. `pre-kompl` is the installed command (`npm link` or `npm install -g .` from the repo); inside the repo, `npx tsx --no-warnings src/cli.ts` is equivalent.
+Almost every catalog question goes through one CLI command. `pre-kompl` is the command installed with npm (`npm link` or `npm install -g .` from the repo); this skill, the Claude Code plugin and the pi package don't include it. Inside the repo, `npx tsx --no-warnings src/cli.ts` is equivalent. If the shell can't find `pre-kompl` and you are not inside the pre-KOMPL repo, tell the user to install pre-KOMPL with npm first (README, Install) instead of working around it.
 
 ```
 pre-kompl search "<query>" [--source <list>] [--kind <list>] [--folder <prefix>]
@@ -204,7 +204,7 @@ If a run was started before, find the stage first and go on from that step; neve
 
 - **No list yet:** `pre-kompl subjects sample --json` (it prints the stored sample; `summaries_in` says how many summaries are in). Go on at step 2 or 3.
 - **List proposed:** `pre-kompl subjects trial --json` gives the trial's `state` and each run's `tags_in`. Go on at step 5, 6 or 7 (`fix_round_used` means: run `pre-kompl subjects set --json`).
-- **List set:** `pre-kompl subjects queue --json` (step 8); if `remaining` is 0, report (step 9).
+- **List set:** `pre-kompl subjects queue --json` (step 8); if `remaining` is 0, write the digest (step 9).
 
 ### The steps
 
@@ -218,7 +218,7 @@ If a run was started before, find the stage first and go on from that step; neve
 6. **Trial run 2, in a fresh context.** Start a fresh context: a subagent if your agent can start one, or a new session of your agent started from the shell. Give it only the "Trial run brief" from `subject-run.md`, word for word, and the working folder. Never pass your run 1 answers, your notes about saves or your view of the list. The fresh context tags run 2 and sends it itself, with `"fresh_context": true`. If you cannot start a fresh context, run `pre-kompl subjects single-run --json` and tell the user "single run".
 7. **At most one fix round.** The run that completes the trial returns `trial.crossed`. If it is empty, the list is already set. If not, either make one change to the list (sharpen notes, merge or split subjects) and send it with `pre-kompl subjects propose <file> --json`, then `pre-kompl subjects set --json`; or keep the list as it is with `pre-kompl subjects set --json`. There is no second round.
 8. **Tag everything in batches.** `pre-kompl subjects queue --json` shows the saves still to tag with the set list. Tag every save shown and send them with `pre-kompl subjects tag <file> --json`. Repeat until `remaining` is 0.
-9. **Report** in plain facts, with no question and no request for approval: the subjects (from `pre-kompl subjects list --json`), the trial agreement or "single run", whether the fix round was used, and the `Subject tags` counts from `pre-kompl status`.
+9. **Digest.** At the end of every run once the list is set, run `pre-kompl subjects digest --write --json`. Add `--tokens <n>` only when your agent's host shows the tokens this run used; never estimate them. Give the user the digest's `text` lines as they are, and add no question, no request and nothing for the user to do. If a line says the agent will propose a new list at the next sync, that happens at the next sync, not now.
 
 ### How to tag a save
 
@@ -252,4 +252,4 @@ In every later pass (the merge pass, the fix round, the batches), never reverse 
 - Ask the user to approve the list or the tags.
 - Stop before `remaining` is 0 without saying where it stopped and what is left.
 
-`pre-kompl subjects <command> --help` shows a command's flags. The settings flags (`--min-saves`, `--size`, `--min-own-text`, `--min-agreement`, `--max-no-fit`, `--max-share`) are passed only when the user asks for them.
+`pre-kompl subjects <command> --help` shows a command's flags. The settings flags (`--min-saves`, `--size`, `--min-own-text`, `--min-agreement`, `--max-no-fit`, `--max-share`, `--max-near-empty`) are passed only when the user asks for them.

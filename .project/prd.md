@@ -2,7 +2,7 @@
 
 ## Approval Status
 
-- Amended: Amendment 1 (format-only kinds, agent tagging, folder words as clues), approved by Tuana Irkey on 2026-12-21 19:19 +03:00, and Amendment 2 (subjects without the user, sync, gap-filling, the full taxonomy and any agent), approved by Tuana Irkey on 2026-12-21 21:08 +03:00, both appended at the end of this document. Where an amendment differs from the sections above it, the later text wins.
+- Amended: Amendment 1 (format-only kinds, agent tagging, folder words as clues), approved by Tuana Irkey on 2026-12-21 19:19 +03:00, and Amendment 2 (subjects without the user, sync, gap-filling, the full taxonomy and any agent), approved by Tuana Irkey on 2026-12-21 21:08 +03:00, both appended at the end of this document. Amendment 3 (subject lists keep their shape, method v4), approved by Tuana Irkey on 2026-12-22 23:09 +03:00, is appended after them. Where an amendment differs from the sections above it, the later text wins.
 - Status: Approved for /project-init
 - Approved by: Tuana Irkey
 - Approved at: 2026-12-21 16:35 +03:00
@@ -686,3 +686,364 @@ Everything else in the PRD and Amendment 1 stands. That includes:
     - `src/dedup.ts` and `src/sources/web.ts` (a moved bookmark overwrites its folder).
 - GitHub API checks of 15 repos on 21 Dec 2026, for `NOASSERTION` and for repos stored without a licence.
 - Catalog measurements from a read-only copy of the owner's catalog (394 saves).
+
+## PRD Amendment 3: subject lists keep their shape (method v4)
+
+### Approval Status
+
+- **Status:** Approved.
+- **Amends:** PRD "pre-KOMPL taxonomy update (kind fix and subject list)", approved 2026-12-21 16:35 +03:00. Also amends Amendment 1 (approved 2026-12-21 19:19 +03:00) and Amendment 2 (approved 2026-12-21 21:08 +03:00).
+- **Drafted:** 2026-12-22.
+- **Built from:**
+  - tonight's research: the run diagnosis, the methods research, the unsure research and the README review;
+  - 12 scored rerun2 runs (Sonnet and Opus, 3 runs each, on both 150-save synthetic catalogs);
+  - the owner's notes of 22 Dec 2026, on:
+    - easy ways out for the agent;
+    - the 20% cap;
+    - change over time;
+    - 8 to 15 subjects;
+    - a hierarchy;
+    - time;
+    - the original PRD being "a sloppy job", so that earlier choices are judged on evidence and not kept because they were written down.
+- **Approved by:** Tuana Irkey ("yes" to approving Amendment 3 as drafted, accepting every recommended option)
+- **Approved at:** 2026-12-22 23:09 +03:00; decisions D-A to D-R recorded as D-018 to D-035 in `.project/decisions.md`
+- **After approval:**
+  1. This amendment is appended to both PRD copies (`D:\prd-drafts\pre-kompl-taxonomy\PRD.md` and `D:\pre-kompl\.project\prd.md`).
+  2. The owner decisions below are recorded as `D-018` onwards.
+  3. /breakdown records the Features of `plan.md` section 4.
+  4. /week-start approves the week.
+  5. /mvp-slice runs again only if the owner reads the pass-line change as invalidating the MVP. The recommendation is that it does not, because D-017's verdict stands on the old score and the new score is fairer.
+
+  Where this amendment differs from the PRD or an earlier amendment, this amendment wins.
+
+### Why
+
+1. **Most wrong saves come from the list's shape, not from tagging.**
+   - Of 186 wrong saves in the 12 runs, 151 (81%) come from the list's shape: a subject split in two, two lumped together, or an extra subject.
+   - 25 (13%) are off-topic saves taken in by widened notes.
+   - 10 (5%) are tagging mistakes.
+   - Opus over-splits (14 to 16 subjects against 10 planted). Sonnet over-merges (7 to 9 on the non-developer catalog).
+2. **The method gives the agent no size information, and its one size hint points the wrong way.**
+   - Change 1 step 2 aims at "about 20 to 60 subjects". No catalog under about 1,000 saves can hold that many subjects of a useful size.
+   - The warning fired on every run, including at the owner's 394 saves, and it nudges the agent toward splitting.
+   - Four different minimums are in use: 3, 3, 1 and 6.
+3. **The trial does not see shape.**
+   - Two-run agreement was 93 to 100% in every run.
+   - The fix round fired once in 12 runs, and that run still ended over-merged. The worst lump passed with no fix round.
+   - The trial took 76 to 230 seconds, 20 to 40% of each run.
+4. **"Unsure" flags the wrong saves, and the agent has easy ways out.**
+   - Half of every run's unsure saves are dead pages, whose answers were about 90% right.
+   - A failed quote is stored as a sure "no subject fits", and 88% of those were wrong.
+   - Catch-all subject names and placeholder wishes ("Unknown") were seen.
+   - The owner: "unsure and general etc for an agent are little token easy gateways. we shouldnt do it."
+5. **The test is unfair to defensible granularity and blind to time.**
+   - The strict mapping counts every save of a clean split as wrong.
+   - `unsure_2x` misfires (D-017, FU-026).
+   - All runs shared one working folder.
+   - Wall time is not scored, although the owner says it matters.
+
+### Change 1: one set of size rules, computed from the catalog
+
+Code computes every size value from N, the number of saves in the catalog. The agent sets none of them.
+
+| Value | Rule | At 150 saves | At 394 saves | At 2,000 saves |
+|---|---|---|---|---|
+| Floor | max(3, min(20, ceil(3% of N))) | 5 | 12 | 20 |
+| Keep floor | max(3, ceil(floor / 2)) | 3 | 6 | 10 |
+| Count band | round(N / (5 × floor)) to round(N / (2.5 × floor)) | 6 to 12 | 7 to 13 | 20 to 40 |
+| Split review | above 6 × floor saves | 30 | 72 | 120 |
+
+- A subject's size is its sure tags, plus the saves its topic words cover, plus its unsure tags.
+- The band guides the proposal and triggers a re-proposal. It is never a rule.
+- **Large subjects:** no subject is refused for being large, because one interest may rightly dominate. A subject above the split-review size gets one split review (Change 2).
+- **Where the rules apply:** the same values drive:
+  - the proposal;
+  - the round after the first tagging;
+  - wish groups becoming subjects;
+  - upkeep retirement;
+  - re-proposals.
+- **What keeps 3:** spelling clue groups from gather and new words keep their 3 saves (D-004), because they are evidence, not subjects.
+
+### Change 2: a consolidation round after the first full tagging
+
+Once every save has been tagged under a newly set list:
+
+1. Code retires each set subject below the floor. Each retirement is logged as made by the run and can be undone, and the subject's saves are re-tagged one by one.
+2. Code never merges subjects, because a wholesale merge carries off-topic saves along.
+3. A subject whose retirement the user undid is kept, and so is the last subject.
+4. If the largest subject is above the split-review size, code opens one split review. The agent either:
+   - splits it, with the parent renamed to its narrower part and its saves re-tagged; or
+   - keeps it with a written reason, which the digest shows.
+
+   The review does not reopen for that subject until it has grown 1.5 times.
+5. The run's digest cannot be written until this round is done.
+
+### Change 3: the easy ways out are closed
+
+1. **Catch-all names are refused** when the agent or a run writes them. This covers names such as "Misc", "Other links", "Personal admin" or "Useful tools". A name the user asks for is applied.
+2. **Off-topic saves stay "no subject fits".** The agent never creates or widens a subject to hold leftovers.
+3. **A failed quote is refused and resent once.**
+   - A quote that is not in the save's own text, or a quote made only of stopwords and address parts, is refused. The save's fields are shown, and the agent resends it once.
+   - A second failure is stored as **unsure** under the subject the agent named.
+4. **Placeholder wishes are refused once.** These are wishes such as "Unknown", "none", "other", or the save's own site. A second one is stored with no wish.
+5. **Dead pages no longer make a tag unsure.** The link state stays visible through the save's status. Unsure now means doubt about the tag, and code sets it for only three reasons:
+   - very short own text;
+   - the two trial runs disagreed, when a trial ran;
+   - a quote failed twice.
+
+### Change 4: the trial is optional
+
+- **The list can be set without the trial.** The proposed list passes the list rules and is set at once, and shape is judged on the whole catalog after tagging (Change 2).
+- **The trial stays available,** for example when the user asks for it.
+- **When the trial runs:**
+  - its share check is off;
+  - its no-fit trigger is 40%, because 20% pushes the fix round to take in off-topic saves;
+  - one fix round is allowed, as before.
+
+### Change 5: whole-catalog evidence before proposing
+
+- **A titles view.** Before proposing, the agent can read one short line per save: title, site and last folder, at about 13 tokens a save, up to 2,500 saves. The 50-save build sample (D-005) stays for the summaries.
+- **A warning for mutual exclusions.** `propose` warns when two subjects' "not for" notes name each other. That is usually one interest split in two.
+
+### Change 6: the list re-organises over time by the same rules
+
+Code checks for each step, cheapest first. Every step is logged and can be undone.
+
+1. **Grow.** A wish group that reaches the floor becomes a subject. The saves it affects are re-tagged.
+2. **Prune.** A subject below the keep floor at two upkeep runs in a row is retired, and its saves are re-tagged.
+3. **Split.** A subject above the split-review size, or 1.5 times its size at its last review, gets one split review.
+4. **User request.** The user may rename, merge, split or retire at any time (FEATURE-006).
+5. **New proposal.** One full new proposal, started from a fresh build sample, happens only in two cases:
+   - the subject count is outside the band at two judged runs in a row;
+   - the catalog has at least doubled since the list was set.
+
+   Kept subjects keep their ids and tags.
+
+Two limits apply. A rename is never automatic. A merge happens only when the user asks.
+
+The quarter levels of Amendment 2 Change 1 step 9 are withdrawn: a largest share above a quarter, and "many" subjects with 0 or 1 save.
+
+### Change 7: a fair test, with time
+
+1. **The pass line is judged on a fair score.**
+   - **What counts as right:**
+     - a clean split of a planted subject (at least 90% pure, and at least the key's smallest defensible subject);
+     - a clean merge of a pair the answer key declares overlapping (at least 90% from the pair);
+     - a run subject that matches a group of fit-nothing saves the key lists as acceptable.
+   - The strict two-way score is reported beside it.
+   - **The pass line:**
+     - fair right of at least 85%;
+     - fair wrong of at most 10%;
+     - unsure of at most 15%;
+     - half the fit-nothing saves caught.
+   - `unsure_2x` is no longer a pass rule. A pooled unsure lift is reported when there are at least 20 doubt saves.
+2. **Each answer key states its granularity rule** and lists its acceptable extra groups.
+3. **The harness reports:**
+   - shape classes;
+   - B-cubed F;
+   - over-split and over-merge;
+   - stability across runs (count spread, mean pairwise agreement and the medoid run);
+   - tokens;
+   - **wall time.** This covers seconds per 100 saves, split into list building, tagging and after tagging, together with the concurrency the runs ran at.
+4. **Each run gets its own working folder,** and verification runs use a fixed concurrency.
+
+### Change 8: the skill and the README teach method v4
+
+The skill teaches Changes 1 to 6 with numbers and an example on each side, never with adjectives, for literal readers (Sonnet-class) and scope-expanding readers (Opus-class). It also covers the subject commands already built: corrections, subject search, imports and new words, and upkeep.
+
+The README is rewritten from the reviewed draft. Its measured table shows the v4 verification.
+
+### Hierarchy (broader and narrower terms): evaluated, kept for later behind triggers
+
+The owner asked whether subjects should have sub-subjects. The question was judged on evidence, not on PRD row 13. Row 13's original reason, "maintenance doesn't pay", was asserted without evidence.
+
+| Question | Finding |
+|---|---|
+| (a) Would two levels, with no subject under two parents, fix split versus lump? | Partly. A broader term would name Sonnet's lump, and Opus's split would become its narrower terms. It does not change how finely the agent tags, so the size rules are still needed. A broader term must be grouping-only (nothing tagged with it), or it becomes a "general" hedge bucket |
+| (b) Growth through narrower terms instead of a new proposal | The strongest case. A subject that passes its split review would gain narrower terms while the top level stays stable. It matters above about 1,000 saves |
+| (c) Tagging at the narrowest level; search by a broader term | Possible. Search by a broader term would include its narrower terms. It needs changes to the subject links behind search |
+| (d) Size rules per level | Narrower terms use the floor. A broader term needs at least 2 narrower terms. The top level aims at 8 to 15 subjects (the owner's number) |
+| (e) Test credit | Credit when a broader term's narrower terms are clean parts of planted subjects. The fair score of Change 7 already gives the flat-list equivalent |
+| (f) SKOS export (FR-46) | It would gain broader, narrower and top-concept links, about 20 lines once the data exists |
+| (g) Cost against staying flat | One schema step (with a backup on upgrade, NFR-2); about 400 to 450 product lines; 12 to 16 hours; 3 to 8% more agent tokens per first run; a new unmeasured choice per subject; new cases in every correction and undo |
+
+**Decision recommended:** stay flat now with Change 1's size rules, and add two levels later as a Backlog Feature (FEATURE-037).
+
+- **Why not now:**
+  - At 150 to 394 saves the band holds 6 to 13 subjects, and a second level has nothing to organise.
+  - The test's granularity penalty is removed by Change 7 at no product cost.
+- **The design is fixed now,** so nothing in v4 blocks it: grouping-only broader terms, two levels at most, one broader term per subject, and narrower terms that meet the floor.
+- **Triggers.** Any one of these opens FEATURE-037:
+  1. A real catalog's band top passes 25 subjects (about 1,250 saves).
+  2. The same subject is kept at two split reviews in a row, or the user re-merges split siblings.
+  3. The SKOS export work starts and the owner wants broader and narrower terms in it.
+
+This replaces PRD row 13's reason. It also replaces the deferred item "A shallow hierarchy, if a real filtering need appears" (PRD `:186`) with these triggers. The non-goal "Broader/narrower hierarchy and related terms" (PRD `:77`) becomes "deferred behind the triggers above".
+
+### The method, as amended (v4)
+
+| Step | v3 (Amendment 2) | v4 |
+|---|---|---|
+| 1. Gather (code) | Topic groups and clue counts on 3 or more saves; build sample 50; trial sample 30 | Unchanged |
+| 1a. Titles view (code) | none | **New:** one line per save, read once before proposing |
+| 2. Propose (agent) | Summaries, then one proposal and one merge pass, aiming at 20 to 60 subjects | Summaries, then one proposal and one merge pass, **aiming at the band**, with **no catch-all names** |
+| 3. List rules (code) | Notes, names, variants, groups | Unchanged; **plus** catch-all names refused and a mutual "not for" warning |
+| 4. Trial (agent) | Required gate | **Optional** (Change 4) |
+| 5. Fit check | No verified quote means no fit, with a wish | **Refused and resent once; a second failure is stored as unsure;** weak quotes refused |
+| 6. Thin evidence (code) | Short own text, or a dead, parked or taken-over page | **Short own text only** |
+| 7. Fix round | Below 80% agreement, no-fit above 20%, or one subject above a third | Only when a trial ran: below 80% agreement or no-fit above 40% |
+| 8. Tag everything | In batches; trial disagreements are unsure | Unchanged; placeholder wishes refused once |
+| 8a. Consolidate (code, then agent) | none | **New** (Change 2) |
+| 9. Whole-catalog counts | Largest share above a quarter, or many 0-or-1 subjects, flags a re-proposal | **The floor, band and split review** (Changes 1 and 6) |
+| 10. Report | Digest of plain facts | Plus the floor, retirements, the split review and any kept reason. The digest is refused until step 8a is done |
+| 11. Upkeep | Wish groups at 3; retire when empty at two syncs | **Wish groups at the floor; retire below the keep floor at two runs; the split review; a new proposal on band or growth, with a fresh sample** |
+| 12. Optional second model | Unchanged | Unchanged |
+
+### Requirement Changes
+
+#### Amended requirements
+
+An amended requirement changes only what it states. The rest of it stands.
+
+| ID | Amended requirement | Priority |
+|---|---|---|
+| FR-9 | The agent's proposals are applied once they pass the list rules. The trial is optional (FR-25 to FR-28) | P0 |
+| FR-17 | The skill teaches method v4 (Amendment 3 Changes 1 to 6), with numbers and two-sided examples, and every subject command that exists | P0 |
+| FR-21 | Bulk tagging waits for a set list. It waits for the trial and its one fix round only when a trial was drawn | P0 |
+| FR-25 | The trial sample of 30 is drawn only when the agent or the user asks for a trial | P1 |
+| FR-26 | A tag whose quote is not found in the save's own text, or is only stopwords and address parts, is refused once with the save's fields shown. A second failure for the same save is stored as unsure under the named subject | P0 |
+| FR-27 | pre-KOMPL stores a tag as unsure only when the save's own text is very short, when the two trial runs disagreed on it, or when its quote failed twice. A dead, parked or taken-over page no longer makes a tag unsure | P0 |
+| FR-28 | When a trial runs, one fix round is allowed when agreement is below 80% or no-fit is above 40%. There is no share check | P1 |
+| FR-29 | After tagging, pre-KOMPL reports each subject's size against the floor, the band and the split-review size. It flags one new proposal when the count is outside the band at two judged runs in a row, or when the catalog has at least doubled since the list was set | P1 |
+| FR-31 | After each sync, wish groups at the floor become subjects. Subjects below the keep floor at two runs in a row retire. A subject above the split-review size, or 1.5 times its last reviewed size, gets one split review. A new proposal starts from a fresh build sample. Every change is logged and undoable | P1 |
+| FR-47 | The harness scores a fair score with the strict score beside it, shape classes, stability across runs, tokens and wall time. It launches each run in its own folder at a recorded concurrency. The answer keys state their granularity rule | P0 |
+
+#### New requirements
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-48 | pre-KOMPL computes a floor, a keep floor, a count band and a split-review size from the catalog's size (Change 1). No command takes a flag for them | P0 |
+| FR-49 | After the first full tagging under a newly set list, a consolidation round retires subjects below the floor and opens one split review for the largest subject when it is above the split-review size. The run's digest waits for the round (Change 2) | P0 |
+| FR-50 | Catch-all subject names and placeholder wishes are refused when the agent or a run writes them. The user's own requests are exempt (Change 3) | P0 |
+| FR-51 | A whole-catalog titles view, and a warning for subjects whose "not for" notes name each other (Change 5) | P1 |
+
+#### Amended non-functional requirements
+
+| ID | Requirement | Priority |
+|---|---|---|
+| NFR-9 | The agent's cost of a subject run stays small. It is measured in the MVP test as tokens **and wall seconds** per 100 saves, at a recorded concurrency, with the targets below | P1 |
+
+### Success Metric Changes
+
+| Metric | Baseline (rerun2) | Target | Measurement | Status |
+|---|---|---|---|---|
+| MVP test on each synthetic catalog (pass line) | Strict: 79 to 86% right (group means) | Fair right of at least 85%, fair wrong of at most 10%, unsure of at most 15%, half of the fit-nothing saves caught | Scoring script (FR-47) | Set |
+| Method v4 goal, Sonnet and Opus, both catalogs, 3 runs each | Fair 84.9 to 90.7%; strict 79.1 to 85.6% | Fair mean of at least 88% per group with no run below 85%; strict mean of at least 83%; fair wrong of at most 6% per run; unsure of at most 6% per run; at least 12 of 22 fit-nothing saves caught per run; 0 subjects below the floor; 0 catch-all names; count inside the band in at least 10 of 12 runs; mean pairwise agreement (ARI) of at least 0.85 per group | Scoring script and stability report | Set |
+| Tokens per 100 saves (Q12) | Opus 1.39M, Sonnet 1.42M | At most 1.1 times the baseline | Scoring script | Set |
+| Wall seconds per 100 saves, first run, at concurrency 6 | Opus 283, Sonnet 359 | At most 1.2 times the baseline (Opus 340, Sonnet 430) | Launcher and scoring script | Set |
+| First run on 2,000 saves | none | Within 60 minutes (estimated 40 to 55) | Reported when such a catalog is run | Directional |
+| Upkeep run with 50 or fewer new saves | none | Within 5 minutes and 1M tokens | Reported | Directional |
+
+Withdrawn:
+- "Unsure at least twice as likely to be wrong" as a pass rule. It is now a reported figure.
+- The 20-to-60-subject aim.
+
+### Scope Changes
+
+- **In scope, added:** Changes 1 to 8 (FR-48 to FR-51, the amended FR-9, FR-17, FR-21, FR-25 to FR-29, FR-31, FR-47 and NFR-9).
+- **Deferred, changed:** a two-level hierarchy, behind the triggers above (FEATURE-037).
+- **Deferred, added:**
+  - three proposals with a medoid pick;
+  - a fresh-context shape review;
+  - tagging in fresh subagents for large catalogs;
+  - removing the trial code (after v4 is measured).
+- **Non-goals, added:**
+  - a cap that refuses a subject for its share;
+  - a "leftovers" or "general" subject;
+  - thresholds the agent can loosen.
+
+### Review Of Past Decisions: Additions
+
+| # | Past decision | Verdict | Why |
+|---|---|---|---|
+| 25 | Aim at about 20 to 60 subjects (Amendment 2 Change 1 step 2) | **Wrong** | The band was unrelated to catalog size. It warned on every run at 150 and 394 saves and pushed toward splitting |
+| 26 | A wish group on 3 saves becomes a subject (Change 1 step 11, FR-31) | **Changed** | 3 suits spelling clue groups (D-004 stands for them), not subjects. Extras of 1 to 6 saves cost Opus 7 to 13 saves a run |
+| 27 | Re-propose when the largest share is above a quarter, or when many subjects have 0 or 1 save (Change 1 step 9, FR-29) | **Wrong thresholds** | Extras of 2 to 5 saves and a 36-save lump went unflagged. Replaced by the floor, the band and the split review |
+| 28 | The trial gates the list (Change 1 steps 4 and 7; FR-21, FR-25, FR-28) | **Reversed as a gate** | 1 fix round in 12 runs, which left the list over-merged. The worst lump passed. It cost 20 to 40% of run time |
+| 29 | A dead, parked or taken-over page makes a tag unsure (Change 1 step 6, FR-27) | **Wrong** | The answers on those saves were about 90% right. Unsure is for doubt about the tag |
+| 30 | A failed quote is stored as a sure "no subject fits" (Change 1 step 5, FR-26) | **Wrong** | 88% of those were wrong |
+| 31 | The strict two-way mapping and `unsure_2x` make the pass line (Change 2 step 5) | **Changed** | Strict punishes defensible granularity. `unsure_2x` misfires (D-017). The strict score is still reported |
+| 32 | The three trial thresholds are settings (FR-28) | **Changed** | A threshold the agent can loosen is an easy way out. The size values are computed by code |
+| 33 | No broader/narrower hierarchy (PRD row 13) | **Kept for now, on a new reason** | The original reason was asserted. The evidence: no need at 6 to 13 subjects, and the test penalty is met by fair scoring. Two levels come later, behind measurable triggers |
+| 34 | A build sample of 50 (D-005) | **Kept, but not enough alone** | At 2,000 saves a 20-save subject has 0.5 expected saves in the sample. The titles view fills the gap |
+| 35 | The 30-save trial and one fix round (FR-25, Change 1 step 7) | **Kept, when a trial runs** | Its doubt flags are useful (56% wrong) but rare (0 to 2 a run) |
+
+### New Risks
+
+| ID | Risk | Confidence | Impact | Mitigation |
+|---|---|---|---|---|
+| RA-19 | The 3% floor retires real small interests on real catalogs (12 saves at 394) | Medium | Lost subjects | Logged and undoable, and an undone retirement is kept for good; Q15; the formula is one constant |
+| RA-20 | "Keep with a reason" becomes the new easy way out of a split review | Medium | Lumps stay | The reason is shown in the digest; keeps are counted in the test; the review reopens at 1.5 times the size |
+| RA-21 | The fair score flatters a run | Medium | False confidence | Strict is reported beside it and stays in the goal; merges are tolerated only for declared pairs |
+| RA-22 | Tagging 2,000 or more saves in one agent session outgrows the context | Medium | Slow or compacted runs | Measured time targets; tagging in subagents is deferred behind evidence |
+| RA-23 | Without the trial, a badly fitting list is tagged across the whole catalog before any check | Low | Wasted tokens | Consolidation and wish groups correct it; the test measures it; the trial can come back (Change 4) |
+
+### Open Questions: Changes
+
+| ID | Question | Classification | Needed Before |
+|---|---|---|---|
+| Q12 (resolved) | Tokens and wall seconds per 100 saves, with the targets above | - | - |
+| Q15 (new) | Does the 3% floor keep the real interests on a real catalog (the owner's 394 saves; a real-links catalog, FEATURE-017)? | Deferrable | Release |
+| Q16 (new) | Are the hierarchy triggers' values (a band top of 25; two keeps in a row) right? | Deferrable | When a trigger fires |
+
+### Owner decisions
+
+Approving this amendment as drafted accepts every recommended option. `plan.md` section 3 gives each decision's alternatives in full.
+
+| # | Decision | Recommended |
+|---|---|---|
+| D-A | The floor | 3% of N, from 3 to 20; keep floor half of it, at least 3 |
+| D-B | Large subjects | A split review above 6 floors, never a refusal |
+| D-C | Subject count | A band computed from N (6 to 12 at 150 saves, 7 to 13 at 394); "8 to 15" becomes the top level if two levels come |
+| D-D | Change over time | The ladder of Change 6, replacing the quarter levels |
+| D-E | Hierarchy | Flat now; two levels later, behind the triggers |
+| D-F | Small subjects | Retired by code and re-tagged one by one; never merged by code |
+| D-G | Pass line | The fair score, with strict reported beside it; `unsure_2x` dropped |
+| D-H | Dead pages | Out of unsure |
+| D-I | Failed quotes | Resent once; a second failure is stored as unsure |
+| D-J | Catch-all names and placeholder wishes | Refused (user requests exempt) |
+| D-K | Off-topic saves | Stay "no subject fits" |
+| D-L | The trial | Optional; share check off; no-fit trigger at 40% |
+| D-M | Thresholds | Computed by code; agent flags removed |
+| D-N | Evidence before proposing | The titles view and the mutual "not for" warning; keep 50 for the sample |
+| D-O | Answer keys | v2, with a granularity rule and acceptable extra groups |
+| D-P | Verification spend | Stage 1 (2 to 4M tokens) and stage 2 (about 25M tokens, caps of $192), after the plan renewal |
+| D-Q | Time | Scored and reported, with the targets above |
+| D-R | README | Rewritten from the reviewed draft |
+
+### Unchanged
+
+Everything else in the PRD and Amendments 1 and 2 stands. That includes:
+- Amendment 2's core direction: the agent works without the user, and code checks every tag;
+- the user's corrections, the change log and undo at any time (NFR-7);
+- no LLM inside pre-KOMPL (NFR-1);
+- backups before structure changes (NFR-2). This amendment needs no schema step;
+- never-drop (NFR-3);
+- rules that work for any user (NFR-4);
+- subject identifiers that never change after a rename;
+- the spelling clue groups on 3 saves (D-004);
+- the 50-save build sample (D-005);
+- the two synthetic catalogs written by a different model family;
+- the agents tested: Sonnet- and Opus-class, with Haiku-class reported, not targeted.
+
+### Source Notes
+
+- Run diagnosis and methods research, 22 Dec 2026 (`D:/pre-kompl-wt/taxonomy-research/run-diagnosis.md`, `methods.md`). Methods covered:
+  - literary warrant and standing room (DDC, Custer, Ranganathan's canon of exclusiveness);
+  - BERTopic's `min_topic_size`;
+  - TopicGPT's frequency floor;
+  - B-cubed, variation of information and ARI;
+  - 2026 prompting guidance for Sonnet and Opus.
+- Unsure research, 22 Dec 2026 (`D:/pre-kompl-wt/unsure-research/report.md`).
+- README draft and review (`D:/pre-kompl-wt/readme-draft/`).
+- The 12 rerun2 runs (`test-fixtures/f016-scores/rerun2/`). Their re-scoring, phase times and transcript counts are in `D:/pre-kompl-wt/method-fix-plan/plan.md` section 9.

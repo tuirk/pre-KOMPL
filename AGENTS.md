@@ -49,8 +49,8 @@ npm run typecheck
 # Run the CLI directly
 npx tsx --no-warnings src/cli.ts <subcommand>
 
-# Subcommands: ingest, status, errors, partials, reclassify, kinds, subjects gather/sample/summaries/propose/list/trial/trial-tags/single-run/set, search, rebuild-fts, sql
-# search flags: --source, --kind, --folder, --creator, --topic, --status, --partial, --limit, --json
+# Subcommands: ingest, status, errors, partials, reclassify, kinds, subjects gather/sample/summaries/propose/list/new-words/trial/trial-tags/single-run/set/queue/tag/undo-batch/review/change/log/undo/counts/digest/wishes/add-wished/upkeep (queue and tag take --retag), search, rebuild-fts, sql
+# search flags: --source, --kind, --folder, --creator, --topic, --status, --partial, --subject, --limit, --json
 # sql: read-only SELECT/WITH; --json for row objects; --limit appends LIMIT when query has none
 # See README.md for examples.
 ```
@@ -81,6 +81,12 @@ src/
   subject-list.ts     # `subjects propose` / `list`: list rules (checkListRules), proposed list storage, the trial's fix round
   subject-checks.ts   # pure tag checks: quote in the save's own text, thin-evidence rule (shared with bulk tagging)
   subject-trial.ts    # `subjects trial` / `trial-tags` / `single-run` / `set`: the two-run trial, its figures and setting the list
+  subject-tagging.ts  # `subjects queue` / `tag` / `undo-batch` / `review`: tagging the whole catalog in batches once the list is set; the re-tag offer and retries (`--retag`)
+  subject-corrections.ts # `subjects change` / `log` / `undo`: corrections to the set list, the change log, newest-first undo
+  subject-digest.ts   # `subjects counts` / `digest`: whole-catalog counts, the re-proposal flag, the run digest
+  subject-upkeep.ts   # `subjects wishes` / `add-wished` / `upkeep`: subjects from no-fit wishes, the upkeep run, retiring subjects empty at two runs
+  subject-reproposal.ts # a new proposal on a set list: the staged list, its fix round, and replacing the set list at `subjects set`
+  subject-import.ts   # after each ingest with a set list: spelling joins of new topic words, the review list (`subjects new-words`), the queue count
   firecrawl.ts        # Firecrawl /v2/scrape rescue path for web URLs
   types.ts            # RawBookmark, Kind, shared types
   parsers/
@@ -103,7 +109,7 @@ harness/              # builder-only known-answer harness (D-010): load a test c
 - **TypeScript strict mode.** `tsconfig.json` has `"strict": true`. Don't relax it.
 - **ESM only.** `"type": "module"`. Use `.js` extensions in imports (`./db.js` even though the file is `db.ts`).
 - **SQLite access** goes through `better-sqlite3` (synchronous API). Don't introduce another driver. Don't add an async query layer.
-- **FTS5 maintenance** is manual via `upsertInstanceFts` / `removeInstanceFts` in `db.ts`. Every code path that INSERTs or UPDATEs an Instance row, or that writes an Item whose `bookmark_folder_path` is new, must call `upsertInstanceFts(db, instance_id)` after the write. Triggers were considered and rejected — explicit calls are auditable. GitHub `topics[]` from `source_payload_json` are indexed in the FTS `topics` column (see [docs/decisions/subject-authorities-deferred.md](./docs/decisions/subject-authorities-deferred.md)).
+- **FTS5 maintenance** is manual via `upsertInstanceFts` / `removeInstanceFts` in `db.ts`. Every code path that INSERTs or UPDATEs an Instance row, or that writes an Item whose `bookmark_folder_path` is new, must call `upsertInstanceFts(db, instance_id)` after the write. Triggers were considered and rejected — explicit calls are auditable. GitHub `topics[]` from `source_payload_json` are indexed in the FTS `topics` column (see [docs/decisions/subject-authorities-deferred.md](./docs/decisions/subject-authorities-deferred.md)). Set-subject names are indexed in the `subject_names` column: every code path that writes `subjects`, `topic_groups`, `topic_group_variants` or `subject_tags` must call `syncSubjectFts(db)` inside its transaction.
 - **Idempotent schema.** `CREATE TABLE IF NOT EXISTS` everywhere. Schema migrations live inline in `openDb`; bump `CANONICALIZATION_RULES_VERSION` only when canonicalization rules themselves change, not for arbitrary schema edits. Structure changes for existing catalogs are numbered steps in `SCHEMA_STEPS` (`db.ts`), run with a backup first and never on read-only opens; a step that has shipped is never edited.
 - **Dedup composites differ by source.** Don't unify them:
 

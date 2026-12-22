@@ -1,0 +1,9 @@
+{
+  "name": "pre-kompl",
+  "version": "0.1.0",
+  "description": "The pre-kompl-search skill for a local pre-KOMPL bookmark catalog; needs the pre-kompl command installed with npm.",
+  "author": { "name": "tuirk" },
+  "license": "MIT",
+  "repository": "https://github.com/tuirk/pre-KOMPL",
+  "skills": ["./"]
+}

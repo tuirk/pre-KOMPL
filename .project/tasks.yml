@@ -414,50 +414,50 @@ epics:
       - id: FEATURE-006
         title: Corrections on request, with a change log and undo
         type: Feature
-        status: Ready
+        status: Done
         estimate: ~8h
         depends_on:
           - FEATURE-004
         prd_link: PRD FR-10, FR-16; Amendment 1 FR-16; Amendment 2 FR-7 and FR-10 (amended), NFR-7, UJ-5, UJ-7
-        delivery_record: null
-        completed_at: null
+        delivery_record: .project/features/FEATURE-006.md
+        completed_at: "2026-12-22T20:02:43+03:00"
         outcome: At any time the user can tell their agent to rename, merge, split or retire a subject, edit its notes, or undo the last change; every change, automatic or asked for, is logged and can be undone, and a change the user asked for is never reversed by an automatic one.
         acceptance_criteria:
           - id: AC-001
             text: Renaming a subject changes only its name; its identifier, variants and the saves it covers stay the same.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-002
             text: Merging two subjects keeps every variant of both under one subject, and splitting moves chosen variants to a new subject with its own identifier.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-003
             text: Retiring a subject leaves its topic words unmapped but searchable.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-004
             text: A note edit, rename, merge or split that would break the list rules (a missing "for" or "not for" note, a repeated name or variant) is refused with a clear message.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-005
             text: Several changes can be applied in one step from a JSON file.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-006
             text: Every change is logged with its old value, new value, date and whether the user asked for it or a run made it; the log can be read, and undo reverses the last change so every word maps as it did before.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-007
             text: A change the user asked for is marked as theirs, and an automatic change that would reverse it is refused.
             proof:
               - smoke
-            status: open
+            status: passed
         test_plan:
           smoke:
             - On a catalog copy with a hand-written list loaded through FEATURE-005's commands, rename a subject and confirm its identifier and coverage are unchanged; merge two subjects, split one variant out and retire a third; confirm variants and identifiers, and that the retired words are still found by search.
@@ -472,7 +472,7 @@ epics:
         tasks:
           - id: TASK-015
             title: Change log and undo
-            status: Ready
+            status: Done
             estimate: ~3h
             depends_on: []
             description: Record every subject list change with old value, new value, date and who asked for it in the catalog, show the log, and undo the last change from it.
@@ -480,7 +480,7 @@ epics:
               - Undo after each kind of change restores the previous mappings on the catalog copy.
           - id: TASK-016
             title: Rename, retire and note edits
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on:
               - TASK-015
@@ -489,7 +489,7 @@ epics:
               - The smoke steps for rename, retire and note edits show the stated results.
           - id: TASK-017
             title: Merge, split and batch changes
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on:
               - TASK-016
@@ -498,7 +498,7 @@ epics:
               - The smoke steps for merge, split and a changes file show the stated results, and undo reverses the last one.
           - id: TASK-030
             title: The user's changes are protected
-            status: Ready
+            status: Done
             estimate: ~1h
             depends_on:
               - TASK-017
@@ -670,41 +670,41 @@ epics:
       - id: FEATURE-009
         title: Search by subject, with unsure tags shown apart
         type: Feature
-        status: Ready
+        status: Done
         estimate: ~4h
         depends_on:
           - FEATURE-006
           - FEATURE-007
         prd_link: PRD FR-11, FR-12 (amended), UJ-3; Tech notes "Search"; Amendment 2 FR-27
-        delivery_record: null
-        completed_at: null
+        delivery_record: .project/features/FEATURE-009.md
+        completed_at: "2026-12-22T20:42:24+03:00"
         outcome: A search by subject finds every save that has the subject, through a topic variant or an agent tag, shows which way each save got it, shows unsure tags apart, and lists subject counts among the facets; original topics and folders stay unchanged.
         acceptance_criteria:
           - id: AC-001
             text: Filtering a search by a subject returns every save mapped through one of its topic variants and every save the agent tagged with it, shows which way each save got the subject, and shows unsure tags apart from sure ones.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-002
             text: A keyword search for a subject's name also finds saves that have the subject only through a variant or an agent tag.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-003
             text: Search results show subject counts among the facets, as plain text and as JSON.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-004
             text: Original folder paths and topics are unchanged, and the folder and topic filters return the same results as before.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-005
             text: A change to the list (rename, merge, split, retire or undo) or a tag change shows in search results at once.
             proof:
               - smoke
-            status: open
+            status: passed
         test_plan:
           smoke:
             - On a catalog copy with a set list, take a subject whose variants are different spellings of one topic (for example ai-agents, ai-agent, agents and agent) and tag two web saves with it, one of them unsure; search by subject and by its name and record that every save is found with the right origin and the unsure one apart.
@@ -717,7 +717,7 @@ epics:
         tasks:
           - id: TASK-022
             title: Subject names in the search index
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on: []
             description: Index subject names with every save that has the subject, through a variant or an agent tag, rebuild existing indexes through the search index version step, and refresh touched saves after every list or tag change.
@@ -726,7 +726,7 @@ epics:
               - Rename, tag and undo show in search at once.
           - id: TASK-023
             title: Subject filter, origin, unsure and facet counts
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on:
               - TASK-022
@@ -738,36 +738,36 @@ epics:
       - id: FEATURE-010
         title: Tags follow list changes, and new saves wait for tagging
         type: Feature
-        status: Ready
+        status: Done
         estimate: ~6h
         depends_on:
           - FEATURE-006
           - FEATURE-008
         prd_link: PRD FR-14, FR-15; UJ-2; Amendment 1 FR-14, FR-24; Amendment 2 Change 1 step 11, FR-31 (new saves); decision D-002
-        delivery_record: null
-        completed_at: null
+        delivery_record: .project/features/FEATURE-010.md
+        completed_at: "2026-12-22T21:55:00+03:00"
         outcome: After a later import, new topic words that are already variants map by themselves, other new topic words wait in the review list and new saves wait in the tagging queue, with both counts shown; agent tags follow list changes; and the whole list can be read in one view and exported.
         acceptance_criteria:
           - id: AC-001
             text: A new topic word that is already a variant of a subject maps to it on import with no action from anyone.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-002
             text: New topic words that match no variant wait in the review list, new saves that no topic mapping covers wait in the tagging queue, and both the import summary and the status command show the two counts.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-003
             text: Agent tags follow their subject through renames and merges, and when a subject is split or retired, the saves tagged with it return to the tagging queue.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-004
             text: The whole list (names, variants, notes, states and origins) can be read in one view and exported as a plain file.
             proof:
               - smoke
-            status: open
+            status: passed
         test_plan:
           smoke:
             - On a catalog copy with a set list and tags, ingest a small synthetic export with a GitHub repo whose topics include one known variant and one new word, and a web save; confirm the known variant maps, the new word waits, the web save waits for tagging, and the import summary and status show both counts.
@@ -780,7 +780,7 @@ epics:
         tasks:
           - id: TASK-024
             title: Map known variants and queue the rest at ingest
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on: []
             description: During ingest, map topic words that are already variants, add other new topic words to the review list and new uncovered saves to the tagging queue, refreshing search entries, and show both counts in the import summary and status.
@@ -788,7 +788,7 @@ epics:
               - The synthetic ingest maps the known variant, queues the new word and the new save, and shows both counts.
           - id: TASK-025
             title: Tags follow list changes
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on: []
             description: Keep agent tags on the subject identifier through renames and merges, and return tagged saves to the tagging queue when their subject is split or retired, each change logged.
@@ -796,7 +796,7 @@ epics:
               - The rename, merge, split and retire smoke steps leave tags and the queue as stated.
           - id: TASK-026
             title: Whole-list view and export
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on: []
             description: Show the whole list with names, variants, notes, states and origins in one view, and export it to a plain file.
@@ -806,35 +806,35 @@ epics:
       - id: FEATURE-012
         title: Run digest and whole-catalog counts
         type: Feature
-        status: Ready
+        status: Done
         estimate: ~4h
         depends_on:
           - FEATURE-008
         prd_link: Amendment 2 Change 1 steps 9 and 10, FR-29, FR-30
-        delivery_record: null
-        completed_at: null
+        delivery_record: .project/features/FEATURE-012.md
+        completed_at: "2026-12-22T19:56:17+03:00"
         outcome: After each subject run, pre-KOMPL reports the whole-catalog counts, flags one new proposal for the next sync when one subject is too large or many are near-empty, and writes one short digest of plain facts that asks nothing of the person.
         acceptance_criteria:
           - id: AC-001
             text: After tagging, the product reports the largest subject's share, the subjects with 0 or 1 save, and the no-fit and unsure shares, as plain text and as JSON.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-002
             text: A largest share above a quarter, or a share of near-empty subjects above a set level (both settings), records a flag that asks the agent for one new proposal at the next sync, and the flag clears once that proposal is made.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-003
             text: Each run writes a digest of plain facts with no task in it, giving subjects, saves tagged, no-fit, unsure, trial agreement or "single run", what changed since the last digest, and the agent's tokens when the agent reported them.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-004
             text: A person with technical tendencies who is not a developer understands the digest without the taxonomy's vocabulary.
             proof:
               - manual
-            status: open
+            status: manual_pending
         test_plan:
           smoke:
             - On a catalog copy with a hand-written tagged state in which one subject holds 30% of saves, read the counts and confirm the flag is set; on a second copy below both levels, confirm no flag.
@@ -847,7 +847,7 @@ epics:
         tasks:
           - id: TASK-032
             title: Whole-catalog counts and the re-proposal flag
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on: []
             description: Compute the largest share, near-empty subjects and the no-fit and unsure shares after tagging, and set or clear the flag for a new proposal at the next sync.
@@ -855,7 +855,7 @@ epics:
               - The two smoke copies give the stated counts, with and without the flag.
           - id: TASK-033
             title: The run digest
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on:
               - TASK-032
@@ -866,41 +866,41 @@ epics:
       - id: FEATURE-013
         title: Upkeep after each sync - wishes, re-tags, retries and retirement
         type: Feature
-        status: Ready
+        status: Done
         estimate: ~8h
         depends_on:
           - FEATURE-010
           - FEATURE-012
         prd_link: Amendment 2 Change 1 steps 9 and 11, FR-29, FR-31, NFR-7; UJ-2, UJ-6
-        delivery_record: null
-        completed_at: null
+        delivery_record: .project/features/FEATURE-013.md
+        completed_at: "2026-12-22T23:05:00+03:00"
         outcome: After each sync or import, the agent's upkeep run adds a subject for each group of 3 or more wished-for subjects, re-tags the saves a new subject affects, retries unsure saves at most twice, retires subjects left empty for two syncs, and makes the one new proposal the digest asked for; every change is logged and can be undone.
         acceptance_criteria:
           - id: AC-001
             text: The product gives the agent the wished-for subjects of no-fit saves as JSON and accepts its grouping by meaning; a group on 3 or more saves (a setting) becomes a new subject only through the list rules, logged and undoable.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-002
             text: After a new subject, the product lists for re-tagging the no-fit saves, the unsure saves and every save whose own text names the new subject or one of its variants.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-003
             text: Unsure saves are offered for a retry with the current list at most twice; after that they stay unsure and are no longer offered.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-004
             text: A subject with no saves after two upkeep runs is retired and logged, and undo brings it back.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-005
             text: When the re-proposal flag is set, the upkeep run asks the agent for one new proposal, which passes the list rules, the trial and at most one fix round before it replaces the list; tags on subjects that keep their identifier stay, and the saves of dropped subjects return to the tagging queue.
             proof:
               - smoke
-            status: open
+            status: passed
         test_plan:
           smoke:
             - On a catalog copy with a set list and tags, give four no-fit saves similar wishes and submit a hand-written grouping; confirm the new subject, its log entry and undo, and a re-tag list holding the no-fit saves, the unsure saves and a save whose title names the new subject.
@@ -913,7 +913,7 @@ epics:
         tasks:
           - id: TASK-034
             title: Wished-for subjects become new subjects
-            status: Ready
+            status: Done
             estimate: ~3h
             depends_on: []
             description: Give the agent the no-fit wishes, accept its grouping by meaning, add a subject for each group over the threshold through the list rules, and list the saves to re-tag.
@@ -921,7 +921,7 @@ epics:
               - The wish smoke step adds one subject, logs it, undoes it and lists the stated saves for re-tagging.
           - id: TASK-035
             title: Retries and retirement
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on:
               - TASK-034
@@ -930,7 +930,7 @@ epics:
               - The retry and retirement smoke steps behave as stated.
           - id: TASK-036
             title: A new proposal on a set list
-            status: Ready
+            status: Done
             estimate: ~3h
             depends_on:
               - TASK-034
@@ -1147,30 +1147,30 @@ epics:
       - id: FEATURE-030
         title: Claude Code plugin and pi package
         type: Feature
-        status: Ready
+        status: Done
         estimate: ~4h
         depends_on:
           - FEATURE-028
         prd_link: Amendment 2 Change 7, FR-45 (P2), NFR-8
-        delivery_record: null
-        completed_at: null
+        delivery_record: .project/features/FEATURE-030.md
+        completed_at: "2026-12-22T20:26:03+03:00"
         outcome: A Claude Code user can add pre-KOMPL as a plugin that carries the skill and uses the npm-installed command, and a pi user can install a pi package with the same skill.
         acceptance_criteria:
           - id: AC-001
             text: The plugin installs in Claude Code from a local folder, its skill loads, and it calls the command installed from npm.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-002
             text: The plugin has no `bin/` folder and no catalog file.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-003
             text: The pi package installs in pi and its skill loads.
             proof:
               - smoke
-            status: open
+            status: passed
         test_plan:
           smoke:
             - Add the plugin to Claude Code from a local folder, ask a search question and confirm the skill loads and the npm command runs; list the plugin's files.
@@ -1181,7 +1181,7 @@ epics:
         tasks:
           - id: TASK-044
             title: Claude Code plugin
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on: []
             description: Make a Claude Code plugin that carries the skill and relies on the npm-installed command, with no `bin/` folder.
@@ -1189,7 +1189,7 @@ epics:
               - The local plugin smoke step loads the skill and runs a search.
           - id: TASK-045
             title: pi package
-            status: Ready
+            status: Done
             estimate: ~2h
             depends_on: []
             description: Make a pi package that carries the same skill.

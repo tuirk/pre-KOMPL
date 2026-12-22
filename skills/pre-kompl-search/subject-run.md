@@ -8,7 +8,7 @@ The examples come from an invented hobby catalog. Use your own catalog's subject
 
 - Always add `--json`. The answer is one JSON document on stdout. Notes (for example "the sample holds all of them") go to stderr and are information only.
 - A command that takes a file reads a JSON file you wrote in your working folder (`<file>`), or stdin when you give `-`.
-- **A refusal** exits with code 1 and prints `{ "<flag>": false, "problems": [ { "rule": "<rule id>", "message": "..." } ] }`. The flag is `stored` (propose, trial-tags, single-run, set, tag), `undone` (undo-batch) or `shown` (queue, review). `summaries` prints `"stored": 0` instead of `false`.
+- **A refusal** exits with code 1 and prints `{ "<flag>": false, "problems": [ { "rule": "<rule id>", "message": "..." } ] }`. The flag is `stored` (propose, trial-tags, single-run, set, tag), `undone` (undo-batch), `shown` (queue, review, counts, digest without `--write`) or `written` (digest `--write`). `summaries` prints `"stored": 0` instead of `false`.
 - A refused file stores nothing, and every problem is listed at once. Fix them all and send the whole file again.
 - A few refusals print only a plain message on stderr, with no JSON: `sample` and `trial` when they can't draw, a flag with a bad value, and a file that can't be read. Read the message and do what it says.
 
@@ -189,6 +189,28 @@ Only when the user asks. Removes the whole batch's tags, so its saves are not ye
 `pre-kompl subjects review [--batch <id> | --subject <id|name>] [--json]`
 
 Reads only; use it to find a batch the user means. With no flag: `{ "batches": [ { "id", "date", "made_by", "counts", "undone_at" } ], "subjects": [ { "id", "name", "state", "sure", "unsure" } ], "counts" }`. `--batch <id>`: that batch and its tags. `--subject <id|name>`: that subject's `sure` and `unsure` tags. Refusals (`"shown": false`): `unknown_batch`, `unknown_subject`, `bad_shape` (both flags given).
+
+## counts
+
+`pre-kompl subjects counts [--max-share <pct>] [--max-near-empty <pct>] [--json]`
+
+The whole catalog's figures: `{ "saves", "subjects", "with_subject", "through_topics", "tagged", "no_fit": { "saves", "percent" }, "unsure": { "saves", "percent" }, "not_yet_tagged", "largest": { "subject_id", "name", "saves", "percent" } | null, "near_empty": { "count", "of", "percent", "subjects": [ { "id", "name", "saves" } ] }, "per_subject": [ { "id", "name", "saves" } ], "levels": { "max_share", "max_near_empty" }, "crossed": [ { "level", "percent", "setting", "text" } ], "reproposal": { "flag", "judged", "not_judged", "set_at", "cleared_at", "reasons" } }`.
+
+- Every percent is of all saves, except `near_empty.percent`, which is of the subjects on the set list. A subject's saves are its sure tags plus the saves its topic words cover; unsure tags never count toward a subject.
+- `--max-share` here is the largest subject's share of **all saves** (default a quarter), not the trial's share of trial tags. `--max-near-empty` is the share of subjects with 0 or 1 save (default a quarter). A figure exactly at a level does not cross it.
+- It does not only read: once the list is set, no save is waiting to be tagged and no new proposed list is waiting, a crossed level records a request for a new list at the next sync (`reproposal.flag` `"set"`). The request stays set, with its first `set_at` and `reasons`, until a new list is proposed. Otherwise `judged` is false and `not_judged` says why.
+
+Refusals (`"shown": false`): `no_trial`, `trial_not_complete`, `list_not_set`.
+
+## digest
+
+`pre-kompl subjects digest [--write] [--tokens <n>] [--max-share <pct>] [--max-near-empty <pct>] [--json]`
+
+- `--write` is the last step of every run once the list is set. It works out the counts and the next-sync request exactly as `counts` does, stores one digest of plain facts (only the latest is kept) and returns `{ "written": true, "digest": { ..., "agent_tokens", "changes", "text": [ ... ] } }`. Give the user the `text` lines as they are.
+- `--tokens <n>` is the tokens your agent's host shows for this run; leave it out when the host shows none. pre-KOMPL never measures tokens.
+- Without `--write` it prints the latest digest exactly as it was written (`--json`: the stored digest object).
+
+Refusals (`"shown": false` without `--write`, `"written": false` with it): `no_trial`, `trial_not_complete`, `list_not_set`, `no_digest` (none written yet), `bad_shape` (`--tokens` without `--write`).
 
 ## status
 

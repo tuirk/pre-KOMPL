@@ -12,17 +12,17 @@ truth.
 | FEATURE-003 | Feature | New web saves keep the page's own type labels, the label rules sit third in the fixed order, pages that label themselves scholarly articles are filed as papers, and a later change to label rules re-sorts saves from the stored labels without fetching again. | Done | ~4h | FEATURE-002 |
 | FEATURE-004 | Feature | After upgrading, the catalog holds the subject structure, and pre-KOMPL gathers the evidence the agent proposes from, namely GitHub topic groups made by spelling rules and counts of recurring clues (video tags, title words, sites and channels); nothing is tagged yet. | Done | ~6h | — |
 | FEATURE-005 | Feature | The agent reads a build sample of 50 saves, writes a one-line summary of each before any list exists, and submits a proposed list of about 20 to 60 subjects; pre-KOMPL stores it only if it passes the list rules, gives each subject a permanent identifier, and keeps it proposed until the trial. | Done | ~6h | FEATURE-004 |
-| FEATURE-006 | Feature | At any time the user can tell their agent to rename, merge, split or retire a subject, edit its notes, or undo the last change; every change, automatic or asked for, is logged and can be undone, and a change the user asked for is never reversed by an automatic one. | Ready | ~8h | FEATURE-004 |
+| FEATURE-006 | Feature | At any time the user can tell their agent to rename, merge, split or retire a subject, edit its notes, or undo the last change; every change, automatic or asked for, is logged and can be undone, and a change the user asked for is never reversed by an automatic one. | Done | ~8h | FEATURE-004 |
 | FEATURE-007 | Feature | Before any bulk tagging, the agent tags a 30-save trial sample twice with the list in two recorded orders; pre-KOMPL accepts a subject only with a quote it finds in the save's own text, stores thin-evidence saves as unsure, reports agreement, no-fit and largest-share figures, allows one fix round when a threshold is crossed, and then sets the list. | Done | ~8h | FEATURE-005 |
 | FEATURE-008 | Feature | Once the list is set, the agent tags the remaining saves in batches under the same quote and thin-evidence checks; saves the trial runs disagreed on are stored as unsure; each batch is logged and can be undone; and the status command shows saves with a subject, unsure, no subject fits and not yet tagged. | Done | ~6h | FEATURE-007 |
-| FEATURE-009 | Feature | A search by subject finds every save that has the subject, through a topic variant or an agent tag, shows which way each save got it, shows unsure tags apart, and lists subject counts among the facets; original topics and folders stay unchanged. | Ready | ~4h | FEATURE-006, FEATURE-007 |
-| FEATURE-010 | Feature | After a later import, new topic words that are already variants map by themselves, other new topic words wait in the review list and new saves wait in the tagging queue, with both counts shown; agent tags follow list changes; and the whole list can be read in one view and exported. | Ready | ~6h | FEATURE-006, FEATURE-008 |
-| FEATURE-012 | Feature | After each subject run, pre-KOMPL reports the whole-catalog counts, flags one new proposal for the next sync when one subject is too large or many are near-empty, and writes one short digest of plain facts that asks nothing of the person. | Ready | ~4h | FEATURE-008 |
-| FEATURE-013 | Feature | After each sync or import, the agent's upkeep run adds a subject for each group of 3 or more wished-for subjects, re-tags the saves a new subject affects, retries unsure saves at most twice, retires subjects left empty for two syncs, and makes the one new proposal the digest asked for; every change is logged and can be undone. | Ready | ~8h | FEATURE-010, FEATURE-012 |
+| FEATURE-009 | Feature | A search by subject finds every save that has the subject, through a topic variant or an agent tag, shows which way each save got it, shows unsure tags apart, and lists subject counts among the facets; original topics and folders stay unchanged. | Done | ~4h | FEATURE-006, FEATURE-007 |
+| FEATURE-010 | Feature | After a later import, new topic words that are already variants map by themselves, other new topic words wait in the review list and new saves wait in the tagging queue, with both counts shown; agent tags follow list changes; and the whole list can be read in one view and exported. | Done | ~6h | FEATURE-006, FEATURE-008 |
+| FEATURE-012 | Feature | After each subject run, pre-KOMPL reports the whole-catalog counts, flags one new proposal for the next sync when one subject is too large or many are near-empty, and writes one short digest of plain facts that asks nothing of the person. | Done | ~4h | FEATURE-008 |
+| FEATURE-013 | Feature | After each sync or import, the agent's upkeep run adds a subject for each group of 3 or more wished-for subjects, re-tags the saves a new subject affects, retries unsure saves at most twice, retires subjects left empty for two syncs, and makes the one new proposal the digest asked for; every change is logged and can be undone. | Done | ~8h | FEATURE-010, FEATURE-012 |
 | FEATURE-014 | Feature | The pre-KOMPL skill walks any agent through the subject run step by step (gather, summaries, proposal and merge passes, the two-run trial with a fresh second run, quotes, at most one fix round, tagging in batches, and corrections in plain words), using only commands that exist and no one user's words. | Done | ~4h | FEATURE-008, FEATURE-015 |
 | FEATURE-028 | Feature | A person installs pre-KOMPL with one npm command, and one command installs its skill folder into `~/.agents/skills` and `~/.claude/skills`; the catalog stays in `~/.pre-kompl`, and the package is ready to publish on the owner's go. | Done | ~6h | — |
 | FEATURE-029 | Feature | An agent without a shell can start `pre-kompl mcp` and search the catalog, read a save and the kind list, and do the subject-run steps through MCP tools, with the same results and checks as the command line. | Ready | ~6h | FEATURE-008 |
-| FEATURE-030 | Feature | A Claude Code user can add pre-KOMPL as a plugin that carries the skill and uses the npm-installed command, and a pi user can install a pi package with the same skill. | Ready | ~4h | FEATURE-028 |
+| FEATURE-030 | Feature | A Claude Code user can add pre-KOMPL as a plugin that carries the skill and uses the npm-installed command, and a pi user can install a pi package with the same skill. | Done | ~4h | FEATURE-028 |
 | FEATURE-011 | Feature | The skill teaches any agent the kind scope notes, the facets, subject search, sync, gap-filling and corrections in plain words, and the README and the repository's agent rules explain install, kinds, facets, subjects, sync, gap-filling and the upgrade, with no one user's words. | Ready | ~4h | FEATURE-003, FEATURE-009, FEATURE-013, FEATURE-014, FEATURE-018, FEATURE-019, FEATURE-022, FEATURE-026, FEATURE-028 |
 | FEATURE-015 | Enabler | The builder can load a test catalog with known answers into a scratch catalog without any network call, and score a finished subject run against its answer key in both mapping directions, with the fit-nothing catch rate, how much more often unsure saves are wrong, tokens per 100 saves, and pass or fail against the pass line. | Done | ~6h | FEATURE-008 |
 | FEATURE-016 | Feature | Two synthetic catalogs of about 150 saves each, written by Gemini, a model family other than the tagger, are tagged by agents following only the skill, and every run's scores are recorded against the pass line, with the silver check and the token cost beside them. | Done | ~8h | FEATURE-014, FEATURE-015 |
@@ -236,7 +236,7 @@ Tasks:
 ### FEATURE-006: Corrections on request, with a change log and undo
 
 Outcome: At any time the user can tell their agent to rename, merge, split or retire a subject, edit its notes, or undo the last change; every change, automatic or asked for, is logged and can be undone, and a change the user asked for is never reversed by an automatic one.
-Status: Ready (~8h)
+Status: Done (~8h)
 Traceability: PRD FR-10, FR-16; Amendment 1 FR-16; Amendment 2 FR-7 and FR-10 (amended), NFR-7, UJ-5, UJ-7
 Risk:
 - Undo must restore mappings exactly; a partial undo corrupts the list silently.
@@ -267,10 +267,10 @@ Tasks:
 
 | Task | Description | Status | Depends on | Done when |
 | --- | --- | --- | --- | --- |
-| TASK-015 Change log and undo | Record every subject list change with old value, new value, date and who asked for it in the catalog, show the log, and undo the last change from it. | Ready | — | Undo after each kind of change restores the previous mappings on the catalog copy. |
-| TASK-016 Rename, retire and note edits | Rename by changing the name alone, retire a subject leaving its words unmapped, and edit notes within the list rules; each writes the log. | Ready | TASK-015 | The smoke steps for rename, retire and note edits show the stated results. |
-| TASK-017 Merge, split and batch changes | Merge subjects keeping all variants, split variants into a new subject, and apply several changes from one JSON file, each logged and undoable. | Ready | TASK-016 | The smoke steps for merge, split and a changes file show the stated results, and undo reverses the last one. |
-| TASK-030 The user's changes are protected | Mark changes the user asked for, and refuse an automatic change that would undo or reverse one of them. | Ready | TASK-017 | The protected-rename smoke step is refused with a clear message. |
+| TASK-015 Change log and undo | Record every subject list change with old value, new value, date and who asked for it in the catalog, show the log, and undo the last change from it. | Done | — | Undo after each kind of change restores the previous mappings on the catalog copy. |
+| TASK-016 Rename, retire and note edits | Rename by changing the name alone, retire a subject leaving its words unmapped, and edit notes within the list rules; each writes the log. | Done | TASK-015 | The smoke steps for rename, retire and note edits show the stated results. |
+| TASK-017 Merge, split and batch changes | Merge subjects keeping all variants, split variants into a new subject, and apply several changes from one JSON file, each logged and undoable. | Done | TASK-016 | The smoke steps for merge, split and a changes file show the stated results, and undo reverses the last one. |
+| TASK-030 The user's changes are protected | Mark changes the user asked for, and refuse an automatic change that would undo or reverse one of them. | Done | TASK-017 | The protected-rename smoke step is refused with a clear message. |
 
 ## EPIC-003: Subjects on every save, checked by code
 
@@ -354,7 +354,7 @@ Tasks:
 ### FEATURE-009: Search by subject, with unsure tags shown apart
 
 Outcome: A search by subject finds every save that has the subject, through a topic variant or an agent tag, shows which way each save got it, shows unsure tags apart, and lists subject counts among the facets; original topics and folders stay unchanged.
-Status: Ready (~4h)
+Status: Done (~4h)
 Traceability: PRD FR-11, FR-12 (amended), UJ-3; Tech notes "Search"; Amendment 2 FR-27
 Risk:
 - Adding subject names to the search index changes its column set, which rebuilds the index on the next open; existing catalogs must rebuild without loss.
@@ -381,26 +381,26 @@ Tasks:
 
 | Task | Description | Status | Depends on | Done when |
 | --- | --- | --- | --- | --- |
-| TASK-022 Subject names in the search index | Index subject names with every save that has the subject, through a variant or an agent tag, rebuild existing indexes through the search index version step, and refresh touched saves after every list or tag change. | Ready | — | A keyword search for a subject name finds saves that have it only through a variant or a tag.; Rename, tag and undo show in search at once. |
-| TASK-023 Subject filter, origin, unsure and facet counts | Add a subject filter to search that shows each save's origin (topic or agent) and keeps unsure tags apart, and subject counts to the facets, in plain and JSON output and in the command help. | Ready | TASK-022 | The subject filter returns every tagged and topic-mapped save with its origin and the unsure one apart.; Folder and topic filters return the same results as before. |
+| TASK-022 Subject names in the search index | Index subject names with every save that has the subject, through a variant or an agent tag, rebuild existing indexes through the search index version step, and refresh touched saves after every list or tag change. | Done | — | A keyword search for a subject name finds saves that have it only through a variant or a tag.; Rename, tag and undo show in search at once. |
+| TASK-023 Subject filter, origin, unsure and facet counts | Add a subject filter to search that shows each save's origin (topic or agent) and keeps unsure tags apart, and subject counts to the facets, in plain and JSON output and in the command help. | Done | TASK-022 | The subject filter returns every tagged and topic-mapped save with its origin and the unsure one apart.; Folder and topic filters return the same results as before. |
 
 ### FEATURE-010: Tags follow list changes, and new saves wait for tagging
 
 Outcome: After a later import, new topic words that are already variants map by themselves, other new topic words wait in the review list and new saves wait in the tagging queue, with both counts shown; agent tags follow list changes; and the whole list can be read in one view and exported.
-Status: Ready (~6h)
+Status: Done (~6h)
 Traceability: PRD FR-14, FR-15; UJ-2; Amendment 1 FR-14, FR-24; Amendment 2 Change 1 step 11, FR-31 (new saves); decision D-002
 Risk:
 - Ingest must keep the never-drop rule and refresh search entries for saves that gained a subject.
 - The review list must not fill with one-off words below the threshold.
 - GitHub topics need a GitHub token at ingest; without one, the synthetic repo lands partial with no topics, so the smoke run needs the token or a catalog copy row.
-Delivery record: none yet
+Delivery record: .project/features/FEATURE-010.md
 
 Acceptance criteria and proof:
 
-- [ ] AC-001 A new topic word that is already a variant of a subject maps to it on import with no action from anyone. (proof: smoke; status: open)
-- [ ] AC-002 New topic words that match no variant wait in the review list, new saves that no topic mapping covers wait in the tagging queue, and both the import summary and the status command show the two counts. (proof: smoke; status: open)
-- [ ] AC-003 Agent tags follow their subject through renames and merges, and when a subject is split or retired, the saves tagged with it return to the tagging queue. (proof: smoke; status: open)
-- [ ] AC-004 The whole list (names, variants, notes, states and origins) can be read in one view and exported as a plain file. (proof: smoke; status: open)
+- [x] AC-001 A new topic word that is already a variant of a subject maps to it on import with no action from anyone. (proof: smoke; status: passed)
+- [x] AC-002 New topic words that match no variant wait in the review list, new saves that no topic mapping covers wait in the tagging queue, and both the import summary and the status command show the two counts. (proof: smoke; status: passed)
+- [x] AC-003 Agent tags follow their subject through renames and merges, and when a subject is split or retired, the saves tagged with it return to the tagging queue. (proof: smoke; status: passed)
+- [x] AC-004 The whole list (names, variants, notes, states and origins) can be read in one view and exported as a plain file. (proof: smoke; status: passed)
 
 Feature test plan:
 
@@ -413,14 +413,14 @@ Tasks:
 
 | Task | Description | Status | Depends on | Done when |
 | --- | --- | --- | --- | --- |
-| TASK-024 Map known variants and queue the rest at ingest | During ingest, map topic words that are already variants, add other new topic words to the review list and new uncovered saves to the tagging queue, refreshing search entries, and show both counts in the import summary and status. | Ready | — | The synthetic ingest maps the known variant, queues the new word and the new save, and shows both counts. |
-| TASK-025 Tags follow list changes | Keep agent tags on the subject identifier through renames and merges, and return tagged saves to the tagging queue when their subject is split or retired, each change logged. | Ready | — | The rename, merge, split and retire smoke steps leave tags and the queue as stated. |
-| TASK-026 Whole-list view and export | Show the whole list with names, variants, notes, states and origins in one view, and export it to a plain file. | Ready | — | The export file holds every subject with those fields. |
+| TASK-024 Map known variants and queue the rest at ingest | During ingest, map topic words that are already variants, add other new topic words to the review list and new uncovered saves to the tagging queue, refreshing search entries, and show both counts in the import summary and status. | Done | — | The synthetic ingest maps the known variant, queues the new word and the new save, and shows both counts. |
+| TASK-025 Tags follow list changes | Keep agent tags on the subject identifier through renames and merges, and return tagged saves to the tagging queue when their subject is split or retired, each change logged. | Done | — | The rename, merge, split and retire smoke steps leave tags and the queue as stated. |
+| TASK-026 Whole-list view and export | Show the whole list with names, variants, notes, states and origins in one view, and export it to a plain file. | Done | — | The export file holds every subject with those fields. |
 
 ### FEATURE-012: Run digest and whole-catalog counts
 
 Outcome: After each subject run, pre-KOMPL reports the whole-catalog counts, flags one new proposal for the next sync when one subject is too large or many are near-empty, and writes one short digest of plain facts that asks nothing of the person.
-Status: Ready (~4h)
+Status: Done (~4h)
 Traceability: Amendment 2 Change 1 steps 9 and 10, FR-29, FR-30
 Risk:
 - The quarter and near-empty levels are judgement (Amendment 2) and stay settings.
@@ -446,27 +446,27 @@ Tasks:
 
 | Task | Description | Status | Depends on | Done when |
 | --- | --- | --- | --- | --- |
-| TASK-032 Whole-catalog counts and the re-proposal flag | Compute the largest share, near-empty subjects and the no-fit and unsure shares after tagging, and set or clear the flag for a new proposal at the next sync. | Ready | — | The two smoke copies give the stated counts, with and without the flag. |
-| TASK-033 The run digest | Write the plain-facts digest after each run, including "single run" and the agent's reported tokens when present, and let the agent read the latest one as text or JSON. | Ready | TASK-032 | The digests in the smoke steps hold the stated facts and no task. |
+| TASK-032 Whole-catalog counts and the re-proposal flag | Compute the largest share, near-empty subjects and the no-fit and unsure shares after tagging, and set or clear the flag for a new proposal at the next sync. | Done | — | The two smoke copies give the stated counts, with and without the flag. |
+| TASK-033 The run digest | Write the plain-facts digest after each run, including "single run" and the agent's reported tokens when present, and let the agent read the latest one as text or JSON. | Done | TASK-032 | The digests in the smoke steps hold the stated facts and no task. |
 
 ### FEATURE-013: Upkeep after each sync - wishes, re-tags, retries and retirement
 
 Outcome: After each sync or import, the agent's upkeep run adds a subject for each group of 3 or more wished-for subjects, re-tags the saves a new subject affects, retries unsure saves at most twice, retires subjects left empty for two syncs, and makes the one new proposal the digest asked for; every change is logged and can be undone.
-Status: Ready (~8h)
+Status: Done (~8h)
 Traceability: Amendment 2 Change 1 steps 9 and 11, FR-29, FR-31, NFR-7; UJ-2, UJ-6
 Risk:
 - Grouping wishes by meaning is the agent's word; code checks the group size and the list rules, and every change is logged and undoable.
 - Re-tag lists can be long and cost the agent tokens (RA-17); they go through the same batches.
 - A new subject must not be retired by an upkeep run before it has had two runs to gather saves.
-Delivery record: none yet
+Delivery record: .project/features/FEATURE-013.md
 
 Acceptance criteria and proof:
 
-- [ ] AC-001 The product gives the agent the wished-for subjects of no-fit saves as JSON and accepts its grouping by meaning; a group on 3 or more saves (a setting) becomes a new subject only through the list rules, logged and undoable. (proof: smoke; status: open)
-- [ ] AC-002 After a new subject, the product lists for re-tagging the no-fit saves, the unsure saves and every save whose own text names the new subject or one of its variants. (proof: smoke; status: open)
-- [ ] AC-003 Unsure saves are offered for a retry with the current list at most twice; after that they stay unsure and are no longer offered. (proof: smoke; status: open)
-- [ ] AC-004 A subject with no saves after two upkeep runs is retired and logged, and undo brings it back. (proof: smoke; status: open)
-- [ ] AC-005 When the re-proposal flag is set, the upkeep run asks the agent for one new proposal, which passes the list rules, the trial and at most one fix round before it replaces the list; tags on subjects that keep their identifier stay, and the saves of dropped subjects return to the tagging queue. (proof: smoke; status: open)
+- [x] AC-001 The product gives the agent the wished-for subjects of no-fit saves as JSON and accepts its grouping by meaning; a group on 3 or more saves (a setting) becomes a new subject only through the list rules, logged and undoable. (proof: smoke; status: passed)
+- [x] AC-002 After a new subject, the product lists for re-tagging the no-fit saves, the unsure saves and every save whose own text names the new subject or one of its variants. (proof: smoke; status: passed)
+- [x] AC-003 Unsure saves are offered for a retry with the current list at most twice; after that they stay unsure and are no longer offered. (proof: smoke; status: passed)
+- [x] AC-004 A subject with no saves after two upkeep runs is retired and logged, and undo brings it back. (proof: smoke; status: passed)
+- [x] AC-005 When the re-proposal flag is set, the upkeep run asks the agent for one new proposal, which passes the list rules, the trial and at most one fix round before it replaces the list; tags on subjects that keep their identifier stay, and the saves of dropped subjects return to the tagging queue. (proof: smoke; status: passed)
 
 Feature test plan:
 
@@ -479,9 +479,9 @@ Tasks:
 
 | Task | Description | Status | Depends on | Done when |
 | --- | --- | --- | --- | --- |
-| TASK-034 Wished-for subjects become new subjects | Give the agent the no-fit wishes, accept its grouping by meaning, add a subject for each group over the threshold through the list rules, and list the saves to re-tag. | Ready | — | The wish smoke step adds one subject, logs it, undoes it and lists the stated saves for re-tagging. |
-| TASK-035 Retries and retirement | Offer unsure saves for at most two retries and retire subjects with no saves after two upkeep runs, each change logged and undoable. | Ready | TASK-034 | The retry and retirement smoke steps behave as stated. |
-| TASK-036 A new proposal on a set list | When the flag is set, ask the agent for one new proposal, run it through the list rules, the trial and at most one fix round, replace the list keeping tags on kept identifiers, and send the saves of dropped subjects back to the tagging queue. | Ready | TASK-034 | The re-proposal smoke step keeps the stated tags and queues the stated saves. |
+| TASK-034 Wished-for subjects become new subjects | Give the agent the no-fit wishes, accept its grouping by meaning, add a subject for each group over the threshold through the list rules, and list the saves to re-tag. | Done | — | The wish smoke step adds one subject, logs it, undoes it and lists the stated saves for re-tagging. |
+| TASK-035 Retries and retirement | Offer unsure saves for at most two retries and retire subjects with no saves after two upkeep runs, each change logged and undoable. | Done | TASK-034 | The retry and retirement smoke steps behave as stated. |
+| TASK-036 A new proposal on a set list | When the flag is set, ask the agent for one new proposal, run it through the list rules, the trial and at most one fix round, replace the list keeping tags on kept identifiers, and send the saves of dropped subjects back to the tagging queue. | Done | TASK-034 | The re-proposal smoke step keeps the stated tags and queues the stated saves. |
 
 ## EPIC-004: Any agent can use it, for free
 
@@ -595,7 +595,7 @@ Tasks:
 ### FEATURE-030: Claude Code plugin and pi package
 
 Outcome: A Claude Code user can add pre-KOMPL as a plugin that carries the skill and uses the npm-installed command, and a pi user can install a pi package with the same skill.
-Status: Ready (~4h)
+Status: Done (~4h)
 Traceability: Amendment 2 Change 7, FR-45 (P2), NFR-8
 Risk:
 - The plugin and pi formats come from research 05, spot-checked only; they can change.
@@ -618,8 +618,8 @@ Tasks:
 
 | Task | Description | Status | Depends on | Done when |
 | --- | --- | --- | --- | --- |
-| TASK-044 Claude Code plugin | Make a Claude Code plugin that carries the skill and relies on the npm-installed command, with no `bin/` folder. | Ready | — | The local plugin smoke step loads the skill and runs a search. |
-| TASK-045 pi package | Make a pi package that carries the same skill. | Ready | — | The local pi smoke step loads the skill. |
+| TASK-044 Claude Code plugin | Make a Claude Code plugin that carries the skill and relies on the npm-installed command, with no `bin/` folder. | Done | — | The local plugin smoke step loads the skill and runs a search. |
+| TASK-045 pi package | Make a pi package that carries the same skill. | Done | — | The local pi smoke step loads the skill. |
 
 ### FEATURE-011: Skill and README for kinds, facets, search, sync and upgrade
 
