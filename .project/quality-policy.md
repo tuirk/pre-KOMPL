@@ -5,7 +5,7 @@
 | Scope | Command | Expected result | Owner | Status |
 | --- | --- | --- | --- | --- |
 | Format/lint | None configured | Not applicable | builder / feature-close | Not used on purpose: AGENTS.md says no linter or formatter without asking |
-| Typecheck | `npm run typecheck` | Pass, exit 0 | builder / feature-close | Verified 2026-12-21 (pass) |
+| Typecheck | `npm run typecheck` | Pass, exit 0 | builder (while building) / week-close (D-011) | Verified 2026-12-21 (pass) |
 | Unit tests | None configured | Not applicable | feature-close / week-close | Not used on purpose: AGENTS.md says no test runner without asking; behaviour is proven by smoke runs |
 | Integration tests | None configured | Not applicable | feature-close / week-close | Same as unit tests |
 | E2E/system | Smoke run of the CLI on a fresh catalog copy (see Smoke Runs) | The changed behaviour is seen and written down | feature-close / week-close | Verified 2026-12-21 (`status` on a copy) |
@@ -13,7 +13,8 @@
 | Security/no-secrets | `git diff --cached --name-only` and a read of the staged diff before each commit; no `.env`, `*.db` or `test-fixtures/` files staged | Nothing secret or personal staged | feature-close / week-close | Manual check |
 | Dependency check | Monthly repository pass (Dependabot alerts and updates), not per Feature | Recorded when run | week-close | Monthly, the owner's rule |
 | GitNexus freshness | `gitnexus status`; rebuild with `gitnexus analyze --index-only` | Current or fallback recorded | implementation-plan-creator | Indexed 2026-12-21 |
-| GitNexus diff impact | `gitnexus` MCP `detect_changes` on the Feature diff | Recorded | feature-close | Available |
+| GitNexus diff impact | `gitnexus` MCP `detect_changes` on the week's diff | Recorded | week-close (D-011) | Available |
+| Independent review | The reviewer agent over the week's diff | A close decision with findings | week-close (D-011) | Moved from per Feature on 2026-12-21 |
 
 ## Smoke Runs
 
@@ -41,7 +42,9 @@ Baseline on 2026-12-21 (`status` on a copy): 395 items, 394 instances, 153 autho
 ## Feature Proof Policy
 
 - The builder runs only the plan's Test Plan checks and smoke runs, never a full suite.
-- `npm run typecheck` runs once per Feature at feature-close. Week-close reruns it only when the weekly branch changed outside a Feature close.
+- Checks run weekly, not per Feature (D-011, 2026-12-21). The builder proves each Feature's acceptance criteria with its smoke runs and runs `npm run typecheck` while it builds. The independent reviewer, the GitNexus impact check and the close type-check run once over the week's changes at week close. The no-secrets read still runs before every commit.
+- Features without a shared dependency may be built in parallel, each in its own worktree and feature branch; feature-close merges them into the weekly branch one at a time, and the next merge runs the type-check after resolving any conflict (D-011).
+- The factory's agents run one effort level lower than their settings: xhigh becomes high (D-011).
 - A smoke run is a real run of the product by hand, with what was seen written down. It is not a new script.
 - Verification code is tests, end-to-end scripts, graders, fixtures, smoke scripts, and check tools, in any folder. New verification lines stay well under half of new product lines, with none for small fixes, and reuse existing files and harnesses. A new harness or grader file needs the plan to name it and why, and adding a test runner needs the owner's yes (AGENTS.md).
 - What a person checks faster or better than code (how it reads, a click-through flow, whether a subject list makes sense) is a manual check in `.project/manual-tests.md`. The user runs the week's checks at week close and a full manual test at project close.

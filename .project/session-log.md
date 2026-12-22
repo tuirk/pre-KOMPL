@@ -12,3 +12,419 @@ Evidence limitations: no test runner exists by design, so Feature proof relies o
 Blockers / decisions: publishing path for `.project/` records is the owner's decision before any push (see handoff.md).
 Continuity IDs updated: none
 Next: /solo-factory:breakdown
+
+## 2026-12-21 19:25
+
+Command: /breakdown
+Session type: planning
+Feature / tasks: FEATURE-001 to FEATURE-011, TASK-001 to TASK-028
+Summary: Ran the council on the approved PRD. The owner settled Q4 (review after each import), asked for research on kind values and the threshold (research/02-kind-values-and-threshold.md), reviewed the draft and approved PRD Amendment 1 (format-only kinds, agent tagging with a checked 30-save sample, bottom-up proposals, folder words as clues), which was appended to both PRD copies. The backlog was rebuilt from the amended PRD.
+Changed files: .project/tasks.yml, .project/tasks.md, .project/roadmap.md, .project/prd.md, .project/decisions.md, .project/followups.md, .project/state.json, .project/handoff.md, .project/session-log.md
+Verification: breakdown lint PASS (4 Epics, 11 Features, 28 Tasks, 9 Ready, 2 Backlog)
+Evidence limitations: kind counts for the author's catalog are estimates from a throwaway prototype on a read-only copy, not product code.
+Blockers / decisions: D-001, D-002, D-003; FEATURE-004 and FEATURE-005 wait for Q3 and Q8 (FU-002); publishing path before any push (FU-001).
+Continuity IDs updated: FU-001, FU-002, QUIRK-001, D-001, D-002, D-003
+Next: /solo-factory:mvp-slice
+
+## 2026-12-21 19:35
+
+Command: /breakdown (refinement)
+Session type: planning
+Feature / tasks: FEATURE-004, FEATURE-005 and their Tasks
+Summary: The owner set PRD Q3 (3 saves, a setting) and Q8 (50 saves, a setting); the two placeholders were filled and both Features marked Ready.
+Changed files: .project/tasks.yml, .project/tasks.md, .project/decisions.md, .project/followups.md
+Verification: breakdown lint PASS (11 of 11 Features Ready)
+Evidence limitations: none
+Blockers / decisions: D-004, D-005; FU-002 closed
+Continuity IDs updated: D-004, D-005, FU-002
+Next: /solo-factory:mvp-slice (same session)
+
+## 2026-12-21 19:40
+
+Command: /mvp-slice
+Session type: planning
+Feature / tasks: FEATURE-004, FEATURE-005, FEATURE-006, FEATURE-007
+Summary: Risk council ranked the agent's tagging quality (R-001) as the project-killing assumption. Selected the thin vertical FEATURE-004 to FEATURE-007 as the MVP, with the owner's pass line (at most 3 wrong and 6 "no subject fits" of a spread 30-save sample after one round of fixes) and a by-hand dry run before week 1 builds.
+Changed files: .project/health.md, .project/roadmap.md, .project/state.json, .project/handoff.md, .project/followups.md, .project/session-log.md
+Verification: MVP lint below; tasks.yml and tasks.md unchanged by the selection
+Evidence limitations: no evidence yet; the dry run gives an early read outside the product
+Blockers / decisions: none
+Continuity IDs updated: R-001 to R-004, FU-003
+Next: dry run (FU-003), then /solo-factory:week-start
+
+## 2026-12-21 19:41
+
+Command: /week-start
+Session type: planning
+Feature / tasks: FEATURE-004, FEATURE-005, FEATURE-006, FEATURE-007 (committed); FEATURE-001 (stretch)
+Summary: The owner approved the week-01 queue (mvp_week): FEATURE-004 to FEATURE-007 in dependency order, FEATURE-001 as stretch, nothing past FEATURE-007, the MVP run with the owner at week close, and the by-hand dry run (FU-003) before the first build. Branch `week-01-subject-mvp` created from `main` at 1ac4a18; the planning records carry over uncommitted.
+Changed files: .project/week-plan.md, .project/state.json, .project/handoff.md, .project/roadmap.md, .project/session-log.md
+Verification: week-start lint below; tasks.yml and tasks.md unchanged
+Evidence limitations: none
+Blockers / decisions: none; exception gates in week-plan.md
+Continuity IDs updated: FU-003 (sequenced before FEATURE-004), FU-001, QUIRK-001, D-003, D-004, D-005
+Next: FU-003 dry run, then /solo-factory:feature-orchestrator
+
+## 2026-12-21 21:07
+
+Command: none (planning between /week-start and /feature-orchestrator; week-plan exception gate: AC and Task changes)
+Session type: planning
+Feature / tasks: FEATURE-004 to FEATURE-007 (to be refined)
+Summary: The FU-003 dry run was paused when the owner asked for a review of the subject list, then for sync, gap-filling, licence and folder labels, packaging for any agent, and a subject method without the human. Research (taxonomy 03 to 08, sync 01 to 05), a Fable 5.2 critique and two review pages led to D-006 to D-010. PRD Amendment 2 is drafted for approval.
+Changed files: .project/decisions.md, .project/followups.md, .project/state.json, .project/handoff.md, .project/session-log.md
+Verification: research claims checked against their sources where used; catalog figures from a read-only copy; GitHub API checks of 15 repos
+Evidence limitations: no build or test run; the method is untested until the MVP test
+Blockers / decisions: Amendment 2 needs the owner's approval
+Continuity IDs updated: D-006 to D-010, FU-003 (redefined), FU-006 (closed), FU-007, FU-008
+Next: owner approves Amendment 2, then /solo-factory:breakdown
+
+## 2026-12-21 21:08
+
+Command: none (owner approval)
+Session type: planning
+Feature / tasks: none
+Summary: The owner approved PRD Amendment 2 in chat ("yes"); it is appended to both PRD copies and the PRD header names it.
+Changed files: .project/prd.md (and D:\prd-drafts\pre-kompl-taxonomy\PRD.md)
+Verification: both copies identical after the append
+Evidence limitations: none
+Blockers / decisions: D-010 (Amendment 2 approved)
+Continuity IDs updated: none
+Next: /solo-factory:breakdown
+
+## 2026-12-21 21:30
+
+Command: /breakdown (refinement)
+Session type: planning
+Feature / tasks: all; FEATURE-001 to FEATURE-011 refined, FEATURE-012 to FEATURE-030 added (TASK-029 to TASK-076)
+Summary: The backlog was refined for PRD Amendment 2: subjects built, checked and applied by the agent (FEATURE-004, 005, 007, 008, 012, 013), corrections on request (FEATURE-006, no longer the sitting), the known-answer MVP test (FEATURE-015 harness, FEATURE-016 test, FEATURE-017 real links), 21 kinds in a fixed rule order (FEATURE-001 to 003), facets and SKOS (FEATURE-018 to 021), sync and gap-filling (FEATURE-022 to 027), and any-agent packaging and docs (FEATURE-011, 014, 028 to 030). The owner set delivery changes during the run: parallel builds, weekly checks and agents one effort level lower (D-011).
+Changed files: .project/tasks.yml, .project/tasks.md, .project/roadmap.md, .project/state.json, .project/handoff.md, .project/session-log.md, .project/decisions.md, .project/followups.md, .project/health.md, .project/quality-policy.md
+Verification: breakdown lint PASS (7 Epics, 30 Features, 76 Tasks, 26 Ready, 4 Backlog)
+Evidence limitations: planning only; no build or test run
+Blockers / decisions: the selected MVP no longer matches the backlog (conflict recorded in handoff.md for /mvp-slice); Q13 holds FEATURE-016
+Continuity IDs updated: D-009 (SKOS confirmed), D-011 (new), FU-003, FU-004, FU-005, FU-007, FU-008 (closed into Features), R-002 (retired)
+Next: /solo-factory:mvp-slice
+
+## 2026-12-21 21:40
+
+Command: /mvp-slice
+Session type: planning
+Feature / tasks: MVP re-selected: FEATURE-004, FEATURE-005, FEATURE-007, FEATURE-008, FEATURE-015, FEATURE-014, FEATURE-016
+Summary: The Amendment 2 refinement had changed the selected MVP, so the owner resolved the conflict. She chose the full product chain on known-answer catalogs over a scripted spike, the FU-003 dry run on a small known-answer test catalog over her catalog copy, and Gemini CLI on its free tier as the catalog writer and third agent, with Haiku as the weaker Claude model (D-012, Q13 resolved). Q14 added: whether the pass line holds for every agent.
+Changed files: .project/health.md, .project/roadmap.md, .project/state.json, .project/handoff.md, .project/decisions.md, .project/followups.md, .project/session-log.md
+Verification: post-write lint (selected IDs exist in tasks.yml; tasks.yml and tasks.md unchanged; state, roadmap and handoff agree)
+Evidence limitations: planning only; Gemini CLI's free tier is not yet checked
+Blockers / decisions: none; D-012
+Continuity IDs updated: D-012, FU-003, Q13, Q14, R-001
+Next: /solo-factory:week-start
+
+## 2026-12-21 21:49
+
+Command: /week-start (re-approval after Amendment 2)
+Session type: planning
+Feature / tasks: week-01 queue: lane A FEATURE-004, 005, 007, 008, 015, 014, 016; lane B FEATURE-001, 002, 003; lane D FEATURE-028; stretch FEATURE-030, FEATURE-022
+Summary: The owner approved the week-01 queue with three parallel lanes (D-011) and the Gemini CLI install for the dry run ("go"). FEATURE-016 and its Tasks were aligned to Ready after Q13 (Gemini CLI writes the catalogs and is the third agent; Haiku is the weaker model). The branch week-01-subject-mvp is kept; no new branch, no commit.
+Changed files: .project/week-plan.md, .project/state.json, .project/handoff.md, .project/session-log.md, .project/tasks.yml, .project/tasks.md
+Verification: breakdown lint PASS after the alignment (27 Ready); week-start lint below
+Evidence limitations: none
+Blockers / decisions: none; exception gates in week-plan.md
+Continuity IDs updated: FU-003 (before lane A), D-011, D-012
+Next: Gemini CLI install and the FU-003 dry run; /solo-factory:feature-orchestrator for lanes B and D
+
+## 2026-12-21 21:58
+
+Command: none (week-start follow-up: the approved Gemini CLI install)
+Session type: planning
+Feature / tasks: FU-003, FEATURE-016
+Summary: Before installing, a check of Google's pages found that Gemini CLI's free individual access moved to Antigravity CLI on 18 June 2026 (README). Nothing was installed. The owner deferred the choice of a non-Claude writer until it is needed (D-013). Lanes B and D are unaffected; the dry run and lane A wait for that choice.
+Changed files: .project/decisions.md, .project/week-plan.md, .project/handoff.md, .project/followups.md, .project/tasks.yml, .project/tasks.md, .project/session-log.md
+Verification: breakdown lint PASS after the risk-note edit
+Evidence limitations: Antigravity CLI's free quota has no published number; the free API key limits come from an undated page
+Blockers / decisions: D-013
+Continuity IDs updated: D-013, FU-003
+Next: /solo-factory:feature-orchestrator for lanes B and D
+
+## 2026-12-21 22:00
+
+Command: /feature-orchestrator
+Session type: feature delivery
+Feature / tasks: FEATURE-001 (TASK-001 to 004), FEATURE-028 (TASK-039 to 041)
+Summary: Lanes B and D started in parallel (D-011). Each Feature has its own git worktree under D:/pre-kompl-wt and its own branch off week-01-subject-mvp at 1ac4a18; the uncommitted planning records were copied into both. Both Features and their Epics are In Progress, with delivery records. Research is local-only for both. Planner runs launched at effort high.
+Changed files: .project/tasks.yml, .project/tasks.md, .project/state.json, .project/handoff.md, .project/session-log.md; worktree records .project/features/FEATURE-001.md and FEATURE-028.md
+Verification: breakdown lint PASS (25 Ready, 2 In Progress, 3 Backlog)
+Evidence limitations: none yet
+Blockers / decisions: none
+Continuity IDs updated: none
+Next: builders for both lanes after their plans
+
+## 2026-12-21 22:19
+
+Command: /feature-close (feature_close)
+Session type: feature_close
+Feature / tasks: FEATURE-001 (TASK-001 to TASK-004)
+Summary: FEATURE-001 closed into week-01-subject-mvp as one squash commit. Builder run 02 Complete; smoke S1 to S4 passed on a catalog copy and a scratch catalog (21 kinds with both halves; 85 rows renamed with no network; old values gone from instances and the search index; paywalled saves keep their access status; old-name filters find the same saves; new ingests get the new names). Independent review and GitNexus impact deferred to week close (D-011). The parallel lane's records were folded in: the weekly checkout's uncommitted records were checked identical to the feature commit before the squash.
+Changed files: src/kinds.ts (new), src/types.ts, src/canonicalize.ts, src/sources/github.ts, youtube.ts, twitter.ts, web.ts, src/reclassify.ts, src/search.ts, src/cli.ts, README.md, AGENTS.md, skills/pre-kompl-search/SKILL.md, docs/decisions/kind-list-format-only.md (new); project records
+Verification: `npm run typecheck` exit 0; squash content check passed; staged-diff secret scan clean
+Evidence limitations: the combined kind-and-status write was not exercised (no status transitions on the copy); keyed ingest and the X export path not run (D-007, no export file)
+Blockers / decisions: none
+Continuity IDs updated: FU-010 (new), MT-001 (new)
+Next: lane B FEATURE-002; lane D FEATURE-028 Linux check (builder relaunch running)
+
+## 2026-12-21 22:24
+
+Command: /feature-orchestrator (paused)
+Session type: checkpoint
+Feature / tasks: FEATURE-002 (planning), FEATURE-028 (TASK-041)
+Summary: FEATURE-002's worktree, branch and record were created off 0ce858a, and its planner launched; it was stopped after two minutes because the owner is near her usage limit (run 01 recorded failed; relaunch on resume). FEATURE-028's Linux check (builder run 03) was left to finish, after the owner started Docker herself.
+Changed files: .project/handoff.md, .project/state.json, .project/tasks.yml, .project/session-log.md; worktree record .project/features/FEATURE-002.md
+Verification: none new
+Evidence limitations: FEATURE-028's Linux result not yet read
+Blockers / decisions: none
+Continuity IDs updated: none
+Next: on resume, close FEATURE-028, then relaunch the FEATURE-002 planner
+
+## 2026-12-22 11:38
+
+Command: /feature-close (feature_close)
+Session type: feature_close
+Feature / tasks: FEATURE-028 (TASK-039 to TASK-041)
+Summary: FEATURE-028 closed into week-01-subject-mvp as one squash commit. Builder runs 02 and 03 Complete; smoke S1 to S5 passed on Windows and Linux (package file installs globally from a scratch prefix, status runs with the native SQLite module, install-skill leaves one up-to-date copy in ~/.agents/skills and ~/.claude/skills, the catalog stays in ~/.pre-kompl or PRE_KOMPL_HOME, the package holds only bin/, src/, skills/, README, LICENSE and package.json). Before the squash, week-01-subject-mvp (0ce858a, FEATURE-001) was merged into the feature branch; the only conflict was the expected src/cli.ts import line, resolved by keeping both imports. The worktree's stale record copies were replaced by the weekly checkout's records, and FU-009 (lost from the weekly checkout's ledger) was restored. Independent review and GitNexus impact deferred to week close (D-011).
+Changed files: package.json (`files` list), src/cli.ts (install-skill command), src/skill-install.ts (new), README.md; project records
+Verification: `npm run typecheck` exit 0 after the merge; `npm pack --dry-run` re-check: 30 files, no forbidden names; squash content check passed; staged-diff secret scan clean
+Evidence limitations: macOS untested (RA-16, FU-009); the Linux smoke ran before the weekly-branch merge, which changed no install or package line; no registry install (not published)
+Blockers / decisions: none
+Continuity IDs updated: FU-009 (restored to the ledger)
+Next: lane B, the FEATURE-002 planner relaunch in D:/pre-kompl-wt/FEATURE-002
+
+## 2026-12-22 12:06
+
+Command: /feature-orchestrator, then /feature-close (feature_close)
+Session type: feature_close
+Feature / tasks: FEATURE-002 (TASK-005 to TASK-007)
+Summary: FEATURE-002's branch was fast-forwarded to 905a4e6 and the GitNexus index refreshed there; planner run 02 (relaunch 1 of 2) returned Ready for builder; builder run 03 Complete. Web saves now get their kind from one pure rule function (src/kind-rules.ts) in the fixed order, at ingest and in reclassify; status reports "Format still unknown". S1 on a catalog copy: 323 rows updated, no status transition, unknown format 216 of 394 (55%) before and 139 of 394 (35%) after, second reclassify "Nothing to reclassify", FTS kinds equal instance kinds. S2: 29 synthetic addresses each got the planned kind, reclassify changed none. S3: all 21 values seen. V1: no network call in the rules or reclassify. Closed into week-01-subject-mvp as one squash commit. Independent review and GitNexus impact deferred to week close (D-011).
+Changed files: src/kind-rules.ts (new), src/sources/web.ts, src/reclassify.ts, src/commands.ts, src/cli.ts, README.md, docs/decisions/kind-rule-order.md (new), docs/decisions/kind-list-format-only.md; project records
+Verification: `npm run typecheck` exit 0; squash content check passed; staged-diff secret scan clean
+Evidence limitations: 448 product TypeScript lines against the plan's 300-350; ingest no longer takes kind from page labels until FEATURE-003, so label-derived `article` saves were re-sorted by address (accepted by FEATURE-003 AC-003); RA-4 accepted misfiles (a doi.org dataset reads as paper, a two-letter path as a locale front page)
+Blockers / decisions: none
+Continuity IDs updated: MT-002 (new)
+Next: lane B FEATURE-003; lane A waits for FU-003 and the writer choice (D-013)
+
+## 2026-12-22 12:28
+
+Command: /feature-orchestrator, then /feature-close (feature_close)
+Session type: feature_close
+Feature / tasks: FEATURE-003 (TASK-008, TASK-009)
+Summary: FEATURE-003 started in its own worktree off 822e56c (research local-only); planner run 01 Ready for builder; builder run 02 Complete. New web saves store `page_labels` (og:type and JSON-LD types, following @graph and mainEntity) in source_payload_json, and step 3 of the fixed kind order reads them through the same function at ingest and in reclassify, with scholarly labels giving `paper` first and generic Article, page-part types and front pages giving no answer. S1 live ingest: OSTI and IJCAI pages labelled ScholarlyArticle became `paper` (AC-001), every row stored labels, reclassify after changed nothing (AC-002). S2: edited stored labels on a copy moved exactly the two expected rows with no fetch. S3: the post-FEATURE-002 catalog copy has no stored labels and reclassify changed no kind (AC-003). Closed into week-01-subject-mvp as one squash commit; EPIC-001 is Done and lane B is complete. Independent review and GitNexus impact deferred to week close (D-011).
+Changed files: src/kind-rules.ts, src/sources/web.ts, src/reclassify.ts, src/parsers/web-peek.ts, docs/decisions/kind-rule-order.md, README.md; project records
+Verification: `npm run typecheck` exit 0; squash content check passed; staged-diff secret scan clean
+Evidence limitations: 24 of 26 scholarly hosts tried gave no ScholarlyArticle label to og-peek (sign-in redirects, 403s, the 64 KiB limit), so most saved journal pages keep their address kind (FU-011); several label rows were checked only on edited stored labels, not live pages; existing saves gain labels only by re-ingest (FEATURE-026)
+Blockers / decisions: lane A, the only remaining committed lane, waits for the owner's writer choice (D-013) before the FU-003 dry run
+Continuity IDs updated: FU-011 (new)
+Next: owner decision on D-013, then the FU-003 dry run and FEATURE-004
+
+## 2026-12-22 12:40
+
+Command: /feature-orchestrator (paused at an exception gate)
+Session type: checkpoint
+Feature / tasks: none active; lane A (FEATURE-004 next) waits for FU-003
+Summary: After lane B closed, no committed Feature was next-ready. The owner chose Cursor for D-013 (screenshot of her free plan, no Pro). Recorded D-014: Cursor on the free plan, always with a non-Claude model, writes the known-answer catalogs and is the third agent; FEATURE-016 and FU-003 wording follow it. Wrote the dry-run prompt for Cursor's editor agent to test-fixtures/fu003/PROMPT-for-cursor.md (60 saves, 6 planted subjects, 2 overlapping pairs, about 9 fit-nothing, misleading folders, thin titles, dead or parked pages; answer key in a separate file).
+Changed files: .project/decisions.md, .project/followups.md, .project/tasks.yml, .project/week-plan.md, .project/state.json, .project/handoff.md, .project/session-log.md; test-fixtures/fu003/PROMPT-for-cursor.md (git-ignored)
+Verification: none (records only)
+Evidence limitations: Cursor's free-plan model choices not yet seen; the owner confirms a non-Claude model in the picker
+Blockers / decisions: waits for the owner to run the prompt in Cursor
+Continuity IDs updated: D-014 (new), FU-003 (writer and trigger)
+Next: FU-003 dry run on catalog.json, then FEATURE-004
+
+## 2026-12-22 13:05
+
+Command: /feature-orchestrator (FU-003 dry run, then FEATURE-004 start)
+Session type: feature delivery
+Feature / tasks: FU-003; FEATURE-004 (TASK-010 to TASK-012)
+Summary: The owner ran the prepared prompt in Cursor with Grok 4.6 (a non-Claude model, D-014), which wrote a 60-save known-answer catalog and a separate key in test-fixtures/fu003/. The dry run of subject method v3 Part A used fresh Claude subagents as the agent (proposal on a 30-save build sample, two independent trial runs in different list orders, one whole-catalog pass) and scripts for the code checks; the key was read only at scoring. The proposal found exactly the 6 planted subjects; trial agreement 29 of 30, no fix round; 78% right, 2% wrong, 20% unsure with a length-based thin rule, or 90%, 2%, 8% with dead or parked pages only; fit-nothing caught 8 or 9 of 9; unsure saves 8 or 22 times as likely to be wrong. Not clearly below the pass line, so FU-003 closed and lane A started: FEATURE-004's worktree, branch, record and planner launched (research local-only).
+Changed files: .project/followups.md (FU-003 closed, FU-012 new), .project/tasks.yml (FEATURE-004 and EPIC-002 In Progress), .project/state.json, .project/handoff.md, .project/session-log.md, .project/features/FEATURE-004.md (new); test-fixtures/fu003/ (git-ignored)
+Verification: catalog and key shape checked blind; list rules, quote and thin checks by script
+Evidence limitations: one small clean catalog and one tagging model; subagent token counts include fixed overhead (about 272k for 60 saves)
+Blockers / decisions: none
+Continuity IDs updated: FU-003 (closed), FU-012 (new)
+Next: FEATURE-004 planner, builder and close, then FEATURE-005
+
+## 2026-12-22 13:41
+
+Command: /feature-orchestrator, then /feature-close (feature_close)
+Session type: feature_close
+Feature / tasks: FEATURE-004 (TASK-010, TASK-011, TASK-012)
+Summary: Planner run 01 Ready for builder (local-only research); builder run 02 Complete. Existing catalogs now upgrade through numbered structure steps in src/db.ts: on a read-write open with a step pending, the catalog file is checkpointed and copied to `catalog.db.bak-before-upgrade-v<N>-<time>` first, each step runs in one transaction with its version write, a failed step rolls back and the catalog keeps working, and read-only opens never upgrade. Step 1 adds 8 empty subject tables. New `pre-kompl subjects gather [--min-saves <n>] [--json]` groups GitHub topic words by spelling rules only (38 groups on a catalog copy) and counts recurring video tags, title words, sites and YouTube channels as clues, writing nothing. docs/decisions/subject-design.md replaces the 30 May 2026 deferral. Smoke S1 to S3 passed on catalog copies (unchanged counts, backup readable, second open silent, rollback on a forced failure). Closed into week-01-subject-mvp as one squash commit; independent review and GitNexus impact deferred to week close (D-011).
+Changed files: src/db.ts, src/subject-gather.ts (new), src/cli.ts, docs/decisions/subject-design.md (new), docs/decisions/subject-authorities-deferred.md, README.md, AGENTS.md; project records
+Verification: `npm run typecheck` exit 0 (builder, and at close on the weekly branch with the squash staged); squash content check passed; staged-diff secret scan clean
+Evidence limitations: the busy-checkpoint backup failure was not run (needs a second process); TypeScript lines 457 against the plan's ~330; title-word clues carry honest non-subject noise (`best`, `page`, `com`)
+Blockers / decisions: none. The owner's real catalog upgrades (with a backup) at her first command on code that carries this Feature, together with the pending folder-root migration (QUIRK-002)
+Continuity IDs updated: FU-013 (new), QUIRK-002 (new at planning), MT-003 (new)
+Next: FEATURE-005 (lane A)
+
+## 2026-12-22 13:46
+
+Command: /feature-orchestrator
+Session type: feature delivery
+Feature / tasks: FEATURE-005 (TASK-013, TASK-014, TASK-029)
+Summary: After FEATURE-004 closed (c32e8a1), lane A moved on: GitNexus re-indexed at c32e8a1 (a plain `analyze` wrote GitNexus boilerplate into AGENTS.md, CLAUDE.md and .claude/skills; reverted, QUIRK-001 now says use --index-only); worktree D:/pre-kompl-wt/FEATURE-005 on feature-FEATURE-005-subject-proposals from the weekly tip; npm ci; record created; research local-only; planner launched.
+Changed files: .project/tasks.yml (FEATURE-005 In Progress), .project/state.json, .project/handoff.md, .project/session-log.md, .project/features/FEATURE-005.md (new)
+Verification: none (start of Feature)
+Evidence limitations: none
+Blockers / decisions: none
+Continuity IDs updated: QUIRK-001 (refresh guardrail)
+Next: FEATURE-005 planner, builder and close, then FEATURE-007
+
+## 2026-12-22 14:07
+
+Command: /feature-orchestrator, then /feature-close (feature_close)
+Session type: feature_close
+Feature / tasks: FEATURE-005 (TASK-013, TASK-014, TASK-029)
+Summary: Planner run 01 Ready for builder (local-only); builder run 02 Complete. New `pre-kompl subjects sample` draws and stores a 50-save build sample of saves without GitHub topics, stratified by source and top folder (`--size`, `--redraw` only before any list, `--json`); `subjects summaries` takes one line per sampled save; `subjects propose` refuses a list until the summaries are in and checks the list rules (both notes, no name or variant twice, a topic group in at most one subject, variants are stored topic words), naming each broken rule, stores a passing list as proposed with permanent identifiers and origin `proposal`, warns outside 20 to 60, and replaces an earlier proposed list keeping identifiers by normalised name; `subjects list` shows it in plain text and JSON. Smoke S1 to S5 passed on one catalog copy. Closed into week-01-subject-mvp as one squash commit; independent review and GitNexus impact deferred to week close (D-011).
+Changed files: src/subject-sample.ts (new), src/subject-list.ts (new), src/cli.ts, src/subject-gather.ts (two exports), README.md, AGENTS.md, docs/decisions/subject-design.md; project records
+Verification: `npm run typecheck` exit 0 (builder, and at close on the weekly branch with the squash staged); squash content check passed; staged-diff secret scan clean
+Evidence limitations: the `list_is_set` gate is not reachable before FEATURE-007; the stratified draw leaves out one-save strata on the owner's catalog (accepted by the precision policy); product lines 806 against ~520-600
+Blockers / decisions: none
+Continuity IDs updated: FU-014 (new at planning), FU-015 (new)
+Next: FEATURE-007 (lane A)
+
+## 2026-12-22 14:12
+
+Command: /feature-orchestrator
+Session type: feature delivery
+Feature / tasks: FEATURE-007 (TASK-018, TASK-019, TASK-031)
+Summary: After FEATURE-005 closed (ea8e18f), lane A moved on: GitNexus re-indexed at ea8e18f with `--index-only` (no boilerplate written); worktree D:/pre-kompl-wt/FEATURE-007 on feature-FEATURE-007-trial from the weekly tip; npm ci; record created; research local-only; planner launched with FU-012 and FU-014 to settle.
+Changed files: .project/tasks.yml (FEATURE-007 In Progress), .project/state.json, .project/handoff.md, .project/session-log.md, .project/features/FEATURE-007.md (new)
+Verification: none (start of Feature)
+Evidence limitations: none
+Blockers / decisions: none
+Continuity IDs updated: none
+Next: FEATURE-007 planner, builder and close, then FEATURE-008
+
+## 2026-12-22 14:47
+
+Command: /feature-orchestrator, then /feature-close (feature_close)
+Session type: feature_close
+Feature / tasks: FEATURE-007 (TASK-018, TASK-019, TASK-031)
+Summary: Planner run 01 Ready for builder (local-only; FU-012 and FU-014 decided); builder run 02 Complete. New `subjects trial` draws a 30-save trial sample outside the build sample and topic mappings, stratified, with two recorded list orders (run 2 the reverse of run 1); `subjects trial-tags` takes each run's tags, refuses unknown subjects and malformed answers by rule id, accepts a subject only with a whole-word quote in the save's own title, description, address or video tags (a folder-only or missing quote becomes no-fit with the wish kept), and stores dead-page and thin-text saves as unsure; after both runs it reports agreement, no-fit and largest share, sets the list at once or allows exactly one fix round through `propose` (left-out subjects retired); `subjects single-run` records "single run"; `subjects set` sets the list. Smoke S0 to S6 passed on three catalog copies (agreement 22 of 30 allowed one fix round and refused a second; identical runs set the list at once; single run recorded and set; no instance or item changed). Closed into week-01-subject-mvp as one squash commit; independent review and GitNexus impact deferred to week close (D-011).
+Changed files: src/subject-trial.ts (new), src/subject-checks.ts (new), src/subject-list.ts, src/subject-sample.ts, src/cli.ts, README.md, AGENTS.md, docs/decisions/subject-design.md; project records
+Verification: `npm run typecheck` exit 0 (builder, and at close on the weekly branch with the squash staged); squash content check passed; staged-diff secret scan clean
+Evidence limitations: the reuse fallback, parked or taken-over reasons and one-subject orders were not exercised; the thin-rule default of 15 rests on one small synthetic catalog and one real distribution; product lines 1157 against ~800
+Blockers / decisions: none
+Continuity IDs updated: FU-012 and FU-014 (closed), FU-015 (extended), FU-016, FU-017, FU-018 (new at planning)
+Next: FEATURE-008 (lane A)
+
+## 2026-12-22 14:52
+
+Command: /feature-orchestrator
+Session type: feature delivery
+Feature / tasks: FEATURE-008 (TASK-020, TASK-021)
+Summary: After FEATURE-007 closed (b575f44), lane A moved on: GitNexus re-indexed at b575f44 with `--index-only`; worktree D:/pre-kompl-wt/FEATURE-008 on feature-FEATURE-008-tag-all from the weekly tip; npm ci; record created; research local-only; planner launched with FU-018 to settle.
+Changed files: .project/tasks.yml (FEATURE-008 In Progress), .project/state.json, .project/handoff.md, .project/session-log.md, .project/features/FEATURE-008.md (new)
+Verification: none (start of Feature)
+Evidence limitations: none
+Blockers / decisions: none
+Continuity IDs updated: none
+Next: FEATURE-008 planner, builder and close, then FEATURE-015
+
+## 2026-12-22 15:14
+
+Command: /feature-orchestrator, then /feature-close (feature_close)
+Session type: feature_close
+Feature / tasks: FEATURE-008 (TASK-020, TASK-021)
+Summary: Planner run 01 Ready for builder (local-only; FU-018 decided); builder run 02 Complete. New `subjects queue` lists the saves still to tag; `subjects tag` takes a batch only after a recorded trial and a set list, runs every tag through FEATURE-007's quote check and thin-evidence rule, stores saves the trial runs disagreed on as unsure (`trial_disagreed`), and stores the batch whole or not at all with a `tag_batch` log row; `subjects undo-batch` removes exactly one batch's tags and logs the undo; `subjects review` shows tags by batch or by subject with unsure apart and writes nothing; `status` gains a `Subject tags` section with the four counts (with a subject through topic words or tags, unsure, no subject fits, not yet tagged). Smoke S0 to S5 passed on catalog copies (counts add up to 394 at every point; undo leaves the other batch byte-identical; no instance or item changed). Closed into week-01-subject-mvp as one squash commit; independent review and GitNexus impact deferred to week close (D-011). The MVP's product chain (FEATURE-004 to 008) is complete; the harness (FEATURE-015), the skill (FEATURE-014) and the MVP test (FEATURE-016) remain.
+Changed files: src/subject-tagging.ts (new), src/cli.ts, src/commands.ts, README.md, docs/decisions/subject-design.md; project records
+Verification: `npm run typecheck` exit 0 (builder, and at close on the weekly branch with the squash staged); squash content check passed; staged-diff secret scan clean
+Evidence limitations: the status "not available" branch for a v0 catalog was not exercised; product lines 758 against ~470-620
+Blockers / decisions: none
+Continuity IDs updated: FU-018 (closed), FU-017 and FU-015 (extended), FU-019 (new at planning)
+Next: FEATURE-015 (lane A)
+
+## 2026-12-22 15:20
+
+Command: /feature-orchestrator
+Session type: feature delivery
+Feature / tasks: FEATURE-015 (TASK-046, TASK-047, TASK-048)
+Summary: After FEATURE-008 closed (aa5ee04), lane A moved on: GitNexus re-indexed at aa5ee04 with `--index-only`; worktree D:/pre-kompl-wt/FEATURE-015 on feature-FEATURE-015-harness from the weekly tip; npm ci; record created; research local-only; planner launched.
+Changed files: .project/tasks.yml (FEATURE-015 In Progress), .project/state.json, .project/handoff.md, .project/session-log.md, .project/features/FEATURE-015.md (new)
+Verification: none (start of Feature)
+Evidence limitations: none
+Blockers / decisions: none
+Continuity IDs updated: none
+Next: FEATURE-015 planner, builder and close, then FEATURE-014
+
+## 2026-12-22 15:46
+
+Command: /feature-orchestrator, then /feature-close (feature_close)
+Session type: feature_close
+Feature / tasks: FEATURE-015 (TASK-046, TASK-047, TASK-048)
+Summary: Planner run 01 Ready for builder (local-only); builder run 02 Complete. New harness/ (not published; `npx tsx harness/known-answer.ts`): `load` validates a known-answer catalog and its separate key and writes every save through the product's row code into a new scratch catalog under test-fixtures/ with no network call (link states onto `dead_link`, `parked`, `taken_over`); `score` scores a finished subject run in both mapping directions (right, wrong, unsure, fit-nothing caught, unsure-to-other wrong ratio, tokens per 100 saves) and marks pass or fail against the D-010 pass line; `silver` builds a hidden-topic catalog and key from a catalog copy's GitHub saves, report-only. Smoke S1 to S7 passed: 12-save file loads to 12 searchable rows, the FU-003 pair loads unchanged, scorer figures equal the hand-worked figures (fail at 75% right; pass after a re-tag at 91.7%; one-subject and one-per-save lists both fail), the silver catalog holds 48 saves with no topics, nothing personal is tracked, npm pack ships no harness/. Closed into week-01-subject-mvp as one squash commit; independent review and GitNexus impact deferred to week close (D-011).
+Changed files: harness/test-catalog.ts, harness/score.ts, harness/known-answer.ts, harness/README.md (all new), tsconfig.json, AGENTS.md; project records
+Verification: `npm run typecheck` exit 0 (builder, and at close on the weekly branch with the squash staged, covering harness/); squash content check passed; staged-diff secret scan clean; personal-data scan of harness/ and the record clean
+Evidence limitations: the loader's twitter and shortener paths were read, not run; the scoring definitions and the silver key rule are judgement calls for the week-close reviewer; harness code 881 lines against ~550
+Blockers / decisions: none
+Continuity IDs updated: FU-016 (narrowed), FU-015 (harness note)
+Next: FEATURE-014 (lane A)
+
+## 2026-12-22 15:52
+
+Command: /feature-orchestrator
+Session type: feature delivery
+Feature / tasks: FEATURE-014 (TASK-037, TASK-038)
+Summary: After FEATURE-015 closed (7f79f96), lane A moved on: GitNexus re-indexed at 7f79f96 with `--index-only`; worktree D:/pre-kompl-wt/FEATURE-014 on feature-FEATURE-014-skill-run from the weekly tip; npm ci; record created; research local-only; planner launched with FU-015 and the corrections gap (FEATURE-006 not in this week's queue) to settle.
+Changed files: .project/tasks.yml (FEATURE-014 In Progress), .project/state.json, .project/handoff.md, .project/session-log.md, .project/features/FEATURE-014.md (new)
+Verification: none (start of Feature)
+Evidence limitations: none
+Blockers / decisions: none
+Continuity IDs updated: none
+Next: FEATURE-014 planner, builder and close, then FEATURE-016
+
+## 2026-12-22 16:23
+
+Command: /feature-orchestrator, then /feature-close (feature_close)
+Session type: feature_close
+Feature / tasks: FEATURE-014 (TASK-037, TASK-038)
+Summary: Planner run 01 Ready for builder (local-only); builder run 02 Complete. The skill gains "The subject run" (where am I, 9 steps, how to tag a save, what a user's change does at each stage, what the agent never does) and a new subject-run.md beside it (every subjects command's usage, JSON fields, input shapes with invented examples, rule ids, the Trial run brief). S1 ran every example as written on catalog copies; S2 ran a headless `claude -p` session in a scratch folder with only the skill on the FU-003 catalog (probe first: no user skills, plugins or MCP, the answer-key decoy read denied): session 1 strayed 4 times (temp-folder files, piped and compound commands), the skill was fixed, session 2 completed with no unnamed step (7 subjects, 10/10 agreement with a fresh subagent sending run 2, no fix round, 2 batches, nothing left untagged); S3 found the fresh-run, single-run and never-reverse lines; S4 matched the skill against the owner's folder and topic words (17 example values replaced; only ordinary words left); S5 install-skill and npm pack ship subject-run.md. Closed into week-01-subject-mvp as one squash commit; independent review and GitNexus impact deferred to week close (D-011).
+Changed files: skills/pre-kompl-search/SKILL.md, skills/pre-kompl-search/subject-run.md (new), docs/decisions/subject-design.md; project records
+Verification: `npm run typecheck` exit 0 (builder, and at close on the weekly branch with the squash staged); squash content check passed; staged-diff secret scan clean; coordinator word-list match of the committed files clean
+Evidence limitations: one model (the owner's default) on one 60-save catalog; other models and larger catalogs are FEATURE-016's; the optional score on S2 was 78.3% right (below the pass line, FEATURE-016's measure)
+Blockers / decisions: none
+Continuity IDs updated: FU-015 (closed), FU-020 (new, planner), QUIRK-003 (new, builder), MT-004 (new)
+Next: FEATURE-016 (lane A)
+
+## 2026-12-22 16:30
+
+Command: /feature-orchestrator
+Session type: feature delivery
+Feature / tasks: FEATURE-016 (TASK-049, TASK-050, TASK-051)
+Summary: After FEATURE-014 closed (2725619), lane A moved on: GitNexus re-indexed with `--index-only`; worktree D:/pre-kompl-wt/FEATURE-016 on feature-FEATURE-016-mvp-test from the weekly tip; npm ci; record created; research local-only; planner launched to settle the Cursor prompts (catalog writing and the third agent), the Claude Code runs and the token caps.
+Changed files: .project/tasks.yml (FEATURE-016 In Progress), .project/state.json, .project/handoff.md, .project/session-log.md, .project/features/FEATURE-016.md (new)
+Verification: none (start of Feature)
+Evidence limitations: none
+Blockers / decisions: none yet; owner Cursor steps expected after the plan
+Continuity IDs updated: none
+Next: FEATURE-016 planner
+
+## 2026-12-22 18:40
+
+Command: /feature-orchestrator, then /feature-close (feature_close)
+Session type: feature_close
+Feature / tasks: FEATURE-016 (TASK-049, TASK-050, TASK-051)
+Summary: Planner run 01; builder part 1 (run 02: silver build, probes, silver Claude runs, owner step sheet); the owner chose to have Claude run the Cursor steps, so the Cursor command-line agent was installed and she logged in (D-015); builder part 2 (run 03: Cursor probe, QUIRK-004; the Cursor free quota ran out during the two writer runs; non-dev catalog from the Grok writer's script; non-dev Claude runs). After the owner's choices, the coordinator had DeepSeek-V4.1-Flash write the developer catalog in one API call with her key (D-016; a first Pro call stopped at her request), checked and loaded it, ran the dev Haiku and dev usual Claude runs and updated the MVP Record. Usual model: 88.0% right (dev) and 84.0% (non-dev), both failing `unsure_2x` (no unsure save wrong), non-dev also `right_85`; Haiku near 49% and never loaded the skill. Cursor tagging rows not run (quota), owner-accepted, FU-022. The owner decides pass or fail at week close (MT-005).
+Changed files: project records only
+Verification: `npm run typecheck` exit 0 on the weekly branch with the squash staged; squash content check passed; staged-diff secret scan clean
+Evidence limitations: one attempt per pair; AI-written catalogs (RA-13); silver mapping builder-authored; Cursor rows not run
+Blockers / decisions: D-015, D-016; AC-002 shortfall accepted by the owner
+Continuity IDs updated: FU-021, FU-022, QUIRK-003, QUIRK-004, MT-005
+Next: /week-close
+
+## 2026-12-22 19:30
+
+Command: /week-close
+Session type: week close
+Feature / tasks: week-01 (FEATURE-001, 028, 002, 003, 004, 005, 007, 008, 015, 014, 016)
+Summary: Week check with the deferred D-011 checks: reviewer run 01 (lanes B and D) and run 02 (lane A), both pass with findings, and the week-close auditor run 03 (Ready with accepted risks; launched because of the schema change before a merge). No blocker. Findings routed to FU-009 (extended), FU-023 to FU-026; MT-006 and MT-007 added. The owner answered: merge (squash into main, local), MVP Pass (D-017, mvp_status validated), hand checks later. Records written, audit committed on the weekly branch, week squash-merged into main.
+Changed files: project records (week-close.md, state, handoff, tasks.yml, tasks.md, roadmap, health, followups, decisions, manual-tests, Feature records)
+Verification: npm run typecheck exit 0 on main with the squash staged; reviewer and auditor checks per week-close.md
+Evidence limitations: Cursor rows not run (FU-022); hand checks carried
+Blockers / decisions: D-017
+Continuity IDs updated: FU-009, FU-022 to FU-026, MT-005 to MT-007, D-017
+Next: /week-start (week 02)

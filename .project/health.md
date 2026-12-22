@@ -4,21 +4,30 @@
 
 | ID | Risk | Category | Likelihood | Impact | Evidence | Mitigation | Owner | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| R-001 | An agent following only the skill cannot tag a catalog well enough with no person checking, so subjects are wrong or missing for the 346 of 394 saves (88%) without GitHub topics (PRD RA-6, RA-9; Amendment 2 RA-10, RA-11) | Product / AI judgement | Medium | High: most of EPIC-002 and EPIC-003 loses its point | None yet. Research 07: agents rarely say "none fits", and their stated confidence barely predicts mistakes | MVP (re-selected 2026-12-21): FEATURE-004, 005, 007, 008, 015, 014 and 016, scored on two known-answer synthetic catalogs against the pass line (at least 85% right, at most 10% wrong, at most 15% unsure, half the fit-nothing saves caught, unsure at least twice as likely to be wrong). Early read before the build: the FU-003 dry run by hand on a small known-answer catalog written by Gemini (D-012) | Tuana, with Claude | Reduced: the MVP passed on the owner's verdict (D-017; usual model 88.0% and 84.0% right); still open for weaker models (Haiku about 49%, FU-021) and for Cursor and real links (FU-022) |
+| R-002 | The approval sitting feels too heavy to keep the list alive (PRD RA-5) | Product / workflow | Medium | Medium | The owner judged it too heavy (21 Dec 2026) | Retired 2026-12-21: PRD Amendment 2 removes the sitting and every user step | Tuana | Retired |
+| R-003 | Upgrading an existing catalog loses or damages data (PRD NFR-2) | Data | Low | High | Migration pattern exists for the search index | Backup before any structure change; smoke runs on catalog copies only (FEATURE-004 AC-001); later upgrade steps reuse it | Builder | Mitigated in code: the backup-first upgrade was proven on catalog copies (FEATURE-004, week-01 audit); the owner's first real upgrade is MT-006 |
+| R-004 | Renamed kind values break existing users' and agents' filters (PRD RA-7) | Compatibility | Medium | Low | None yet | Old names as filter aliases for one release (FEATURE-001 AC-005) | Builder | Open |
 
 ## Active Feature Risks
 
 | Feature | Risk | Trigger | Escape hatch | Status |
 | --- | --- | --- | --- | --- |
+| FEATURE-005 | A list built from a 50-save build sample misses themes, so many saves get "no subject fits" and the MVP fails for the wrong reason | High no-fit share in the trial or the scores | One fix round (FEATURE-007); a larger build sample (the D-005 setting) before judging | Open |
+| FEATURE-007 | Both trial runs make the same mistake, which the trial cannot see (RA-10) | Scores fall below the pass line while trial agreement is high | The known-answer scores decide, not agreement; unsure tags and undo | Open |
+| FEATURE-014 | A weaker model skips steps the skill names | The Haiku run stops early or skips the fresh second run | Fix the skill and rerun; if the weaker model still fails, the skill names a minimum model | Open |
+| FEATURE-016 | AI-written catalogs are cleaner than real saves and flatter the method (RA-13) | Scores pass easily while the dry run on real saves looked weak | Gemini writes the catalogs, not Claude; messiness is planted on purpose; the silver check and, if feasible, the real-links catalog sit beside them | Open |
+| FEATURE-016 | The runs cost more tokens than a person will accept (RA-17) | Tokens per 100 saves far above the Q12 target | Report the cost; cheaper steps or a weaker default model before release | Open |
 
 ## Quality Signals
 
 | Signal | Status | Evidence | Last checked |
 | --- | --- | --- | --- |
-| Feature verification | | | |
-| GitNexus/repository impact | | | |
-| Manual test | | | |
-| Security/no-secrets | | | |
-| CI | | | |
+| Feature verification | Not started | No Feature delivered yet | 2026-12-21 |
+| GitNexus/repository impact | Index current; keyword search off (QUIRK-001) | `gitnexus analyze --index-only` at /project-init | 2026-12-21 |
+| Manual test | None due | No manual checks queued | 2026-12-21 |
+| Security/no-secrets | Clean | Init commit diff scanned; `.project/` changes since are planning text only | 2026-12-21 |
+| CI | None configured | The repository has no CI; type-check and smoke runs per quality-policy.md, with the reviewer and impact check weekly (D-011) | 2026-12-21 |
 
 ## Blockers
 
@@ -27,6 +36,8 @@
 
 ## Latest Health Update
 
-Date:
-Changed:
-Reason:
+Date: 2026-12-22 (19:30)
+Changed: R-001 reduced (MVP validated by the owner, D-017); R-003 mitigated in code, real upgrade pending MT-006; new follow-ups from the week review: FU-023 (doc nits), FU-024 (empty trial pool), FU-025 (personal data in .project records before any push), FU-026 (`unsure_2x` wording)
+Reason: /week-close week-01 (reviewer runs 01 and 02, auditor run 03, all pass with findings)
+
+Earlier: 2026-12-21 (21:40) R-001's mitigation rewritten for the re-selected MVP at /mvp-slice; R-002 retired at /breakdown (21:27); R-001 to R-004 recorded at the first /mvp-slice (2026-12-21)

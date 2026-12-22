@@ -95,7 +95,7 @@ export function ingestTwitter(
         work_id, access_status, is_archived_url,
         ingest_status, partial_reason, fetched_at
       )
-      VALUES (?, 'twitter', 'tweet', ?, ?, ?, ?, ?, ?, '[]', ?, 'live', 0, ?, ?, ?)
+      VALUES (?, 'twitter', 'social-post', ?, ?, ?, ?, ?, ?, '[]', ?, 'live', 0, ?, ?, ?)
     `).run(
       instanceId, canon.nativeId, canon.canonical,
       text.slice(0, 280), text.length > 280 ? text.slice(280) : null,
@@ -177,7 +177,7 @@ export function ingestTwitterFromBookmarks(
         work_id, access_status, is_archived_url,
         ingest_status, partial_reason, fetched_at
       )
-      VALUES (?, 'twitter', 'tweet', ?, ?, ?, NULL, ?, NULL, '[]', ?, 'live', 0, 'partial', 'empty_text', ?)
+      VALUES (?, 'twitter', 'social-post', ?, ?, ?, NULL, ?, NULL, '[]', ?, 'live', 0, 'partial', 'empty_text', ?)
     `).run(
       instanceId, canon.nativeId, canon.canonical,
       title || null,

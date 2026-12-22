@@ -1,6 +1,7 @@
 # Decision: GitHub topics → FTS now, subject authorities later
 
-**Status:** accepted (2026-05-30)  
+**Status:** superseded (2026-12-22) by [subject-design.md](./subject-design.md): its reopening trigger was met and the user's agent now builds the subject list, so subjects are no longer deferred. Topics stay in the search index as described below. The rest of this record is kept as history.  
+**Was:** accepted (2026-05-30)  
 **Supersedes:** storing topics only in `source_payload_json` with no search path
 
 ## What we did (option C)

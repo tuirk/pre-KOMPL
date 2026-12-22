@@ -39,7 +39,7 @@ function isTrackingParam(name: string): boolean {
 
 // ──────────── YouTube ────────────
 
-export function canonicalizeYoutube(url: string): { canonical: string; nativeId: string; kind: "video" | "video-playlist" | "creator-page" } | null {
+export function canonicalizeYoutube(url: string): { canonical: string; nativeId: string; kind: "video" | "video-playlist" | "profile" } | null {
   let parsed: URL;
   try { parsed = new URL(url); } catch { return null; }
   const host = parsed.hostname.toLowerCase();
@@ -84,13 +84,13 @@ export function canonicalizeYoutube(url: string): { canonical: string; nativeId:
   if (path.startsWith("/channel/")) {
     const id = path.split("/")[2];
     if (!id) return null;
-    return { canonical: `https://www.youtube.com/channel/${id}`, nativeId: id, kind: "creator-page" };
+    return { canonical: `https://www.youtube.com/channel/${id}`, nativeId: id, kind: "profile" };
   }
   // /@<handle>[/<tab>] — strip tab suffixes (/videos, /shorts, /about, /community, /playlists, /featured)
   if (path.startsWith("/@")) {
     const handle = path.slice(2).split("/")[0];
     if (!handle) return null;
-    return { canonical: `https://www.youtube.com/@${handle}`, nativeId: `@${handle}`, kind: "creator-page" };
+    return { canonical: `https://www.youtube.com/@${handle}`, nativeId: `@${handle}`, kind: "profile" };
   }
   // /c/<custom>[/<tab>] or /user/<old>[/<tab>] — strip tab suffix from both
   if (path.startsWith("/c/") || path.startsWith("/user/")) {
@@ -98,30 +98,30 @@ export function canonicalizeYoutube(url: string): { canonical: string; nativeId:
     if (segs.length < 2) return null;
     const prefix = segs[0]; // "c" or "user"
     const seg = segs[1];
-    return { canonical: `https://www.youtube.com/${prefix}/${seg}`, nativeId: seg, kind: "creator-page" };
+    return { canonical: `https://www.youtube.com/${prefix}/${seg}`, nativeId: seg, kind: "profile" };
   }
   return null;
 }
 
 // ──────────── GitHub ────────────
 
-export function canonicalizeGithub(url: string): { canonical: string; nativeId: string; kind: "github-repo" | "github-creator-page" } | null {
+export function canonicalizeGithub(url: string): { canonical: string; nativeId: string; kind: "repository" | "profile" } | null {
   let parsed: URL;
   try { parsed = new URL(url); } catch { return null; }
   const segs = parsed.pathname.split("/").filter(Boolean);
   if (segs.length === 0) return null;
   const owner = segs[0];
   if (segs.length === 1) {
-    return { canonical: `https://github.com/${owner}`, nativeId: owner, kind: "github-creator-page" };
+    return { canonical: `https://github.com/${owner}`, nativeId: owner, kind: "profile" };
   }
   const repo = segs[1];
   // Strip sub-resources (tree, blob, issues, pull, releases, wiki, actions, etc).
-  return { canonical: `https://github.com/${owner}/${repo}`, nativeId: `${owner}/${repo}`, kind: "github-repo" };
+  return { canonical: `https://github.com/${owner}/${repo}`, nativeId: `${owner}/${repo}`, kind: "repository" };
 }
 
 // ──────────── Twitter / X ────────────
 
-export function canonicalizeTwitter(url: string): { canonical: string; nativeId: string; kind: "tweet" } | null {
+export function canonicalizeTwitter(url: string): { canonical: string; nativeId: string; kind: "social-post" } | null {
   let parsed: URL;
   try { parsed = new URL(url); } catch { return null; }
   const segs = parsed.pathname.split("/").filter(Boolean);
@@ -130,7 +130,7 @@ export function canonicalizeTwitter(url: string): { canonical: string; nativeId:
     const handle = segs[0];
     const id = segs[2].split("?")[0];
     if (!/^\d+$/.test(id)) return null;
-    return { canonical: `https://x.com/${handle}/status/${id}`, nativeId: id, kind: "tweet" };
+    return { canonical: `https://x.com/${handle}/status/${id}`, nativeId: id, kind: "social-post" };
   }
   return null;
 }

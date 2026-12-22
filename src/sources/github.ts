@@ -13,7 +13,7 @@ export async function ingestGithub(ctx: IngestContext, bookmarks: RawBookmark[])
 
   // Group by nativeId (owner/repo or login) so duplicates within this run share an Instance.
   const grouped = new Map<string, {
-    kind: "github-repo" | "github-creator-page";
+    kind: "repository" | "profile";
     canonical: string;
     bookmarks: RawBookmark[];
   }>();
@@ -44,7 +44,7 @@ export async function ingestGithub(ctx: IngestContext, bookmarks: RawBookmark[])
       ctx.emit({ kind: "pipeline_progress", source: "github", done: i, total });
     }
 
-    const instanceId = group.kind === "github-repo"
+    const instanceId = group.kind === "repository"
       ? `inst_gh_${nativeId.replace("/", "_")}`
       : `inst_ghuser_${nativeId}`;
 
@@ -57,7 +57,7 @@ export async function ingestGithub(ctx: IngestContext, bookmarks: RawBookmark[])
     }
 
     try {
-      if (group.kind === "github-repo") {
+      if (group.kind === "repository") {
         await ingestRepoGroup(ctx, nativeId, group.canonical, group.bookmarks);
       } else {
         await ingestUserPageGroup(ctx, nativeId, group.canonical, group.bookmarks);
@@ -84,7 +84,7 @@ async function ingestRepoGroup(
   const token = ctx.config.githubToken;
 
   if (!token) {
-    createPartialNoApiForGroup(ctx, fullName, canonical, bookmarks, "github-repo", "missing_api_key");
+    createPartialNoApiForGroup(ctx, fullName, canonical, bookmarks, "repository", "missing_api_key");
     return;
   }
 
@@ -98,7 +98,7 @@ async function ingestRepoGroup(
   const repoResp = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers });
   ctx.githubRequestsUsed++;
   if (!repoResp.ok) {
-    createPartialNoApiForGroup(ctx, fullName, canonical, bookmarks, "github-repo", `repo_${repoResp.status}`);
+    createPartialNoApiForGroup(ctx, fullName, canonical, bookmarks, "repository", `repo_${repoResp.status}`);
     return;
   }
   const data = await repoResp.json() as any;
@@ -163,7 +163,7 @@ async function ingestRepoGroup(
       work_id, access_status, is_archived_url,
       ingest_status, partial_reason, fetched_at
     )
-    VALUES (?, 'github', 'github-repo', ?, ?, ?, ?, ?, ?, '[]', ?, 'live', 0, 'ok', NULL, ?)
+    VALUES (?, 'github', 'repository', ?, ?, ?, ?, ?, ?, '[]', ?, 'live', 0, 'ok', NULL, ?)
   `).run(
     instanceId, fullName, canonical,
     data.name ?? repo, data.description, JSON.stringify(sourcePayload),
@@ -181,7 +181,7 @@ async function ingestUserPageGroup(
 ): Promise<void> {
   const token = ctx.config.githubToken;
   if (!token) {
-    createPartialNoApiForGroup(ctx, login, canonical, bookmarks, "github-creator-page", "missing_api_key");
+    createPartialNoApiForGroup(ctx, login, canonical, bookmarks, "profile", "missing_api_key");
     return;
   }
 
@@ -195,7 +195,7 @@ async function ingestUserPageGroup(
   const resp = await fetch(`https://api.github.com/users/${login}`, { headers });
   ctx.githubRequestsUsed++;
   if (!resp.ok) {
-    createPartialNoApiForGroup(ctx, login, canonical, bookmarks, "github-creator-page", `user_${resp.status}`);
+    createPartialNoApiForGroup(ctx, login, canonical, bookmarks, "profile", `user_${resp.status}`);
     return;
   }
   const data = await resp.json() as any;
@@ -221,7 +221,7 @@ async function ingestUserPageGroup(
       work_id, access_status, is_archived_url,
       ingest_status, partial_reason, fetched_at
     )
-    VALUES (?, 'github', 'github-creator-page', ?, ?, ?, ?, ?, ?, '[]', ?, 'live', 0, 'ok', NULL, ?)
+    VALUES (?, 'github', 'profile', ?, ?, ?, ?, ?, ?, '[]', ?, 'live', 0, 'ok', NULL, ?)
   `).run(
     instanceId, login, canonical,
     data.name ?? login, data.bio,
@@ -242,7 +242,7 @@ function createPartialNoApiForGroup(
   ctx: IngestContext, nativeId: string, canonical: string,
   bookmarks: RawBookmark[], kind: Kind, reason: string
 ): void {
-  const instanceId = kind === "github-repo"
+  const instanceId = kind === "repository"
     ? `inst_gh_${nativeId.replace("/", "_")}`
     : `inst_ghuser_${nativeId}`;
   const titleHint = bookmarks.find((b) => b.title)?.title ?? null;

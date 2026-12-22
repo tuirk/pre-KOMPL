@@ -6,6 +6,7 @@ import { loadConfig } from "./config.js";
 import { reclassifyAll } from "./reclassify.js";
 import { searchCatalog, type SearchResult, type SearchOptions } from "./search.js";
 import type { ProgressEvent } from "./context.js";
+import { subjectCounts } from "./subject-tagging.js";
 
 function fmtMs(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
@@ -113,10 +114,39 @@ export function cmdStatus(): void {
   console.log(``);
   console.log(`By kind:`);
   for (const r of byKind) console.log(`  ${r.kind.padEnd(24)} ${r.c}`);
+  // The saves whose format no rule has named yet (PRD success metric): a front page
+  // (website), an unidentified page (webpage) and a judged misfit (other).
+  const countOf = (k: string) => byKind.find((r) => r.kind === k)?.c ?? 0;
+  const [site, page, other] = [countOf("website"), countOf("webpage"), countOf("other")];
+  const unknown = site + page + other;
+  const pct = instances > 0 ? Math.round((unknown / instances) * 100) : 0;
+  console.log(`  Format still unknown: ${unknown} of ${instances} (${pct}%): website ${site}, webpage ${page}, other ${other}`);
   console.log(``);
   console.log(`By ingest status:`);
   for (const r of byStatus) console.log(`  ${r.ingest_status.padEnd(10)} ${r.c}`);
+  printSubjectTags(db);
   db.close();
+}
+
+// The subject counts sit in their own section, worded so they are never read as
+// ingest status (AC-005). A catalog whose upgrade could not back up is still v0 and
+// has no subject tables; the rest of status is unchanged then.
+function printSubjectTags(db: ReturnType<typeof openDb>): void {
+  console.log(``);
+  const hasTables = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'subject_tags'").get();
+  if (!hasTables) {
+    console.log(`Subject tags: not available (catalog structure not upgraded)`);
+    return;
+  }
+  const n = (state: string) => (db.prepare("SELECT COUNT(*) AS c FROM subjects WHERE state = ?").get(state) as { c: number }).c;
+  const [set, proposed] = [n("set"), n("proposed")];
+  const list = set > 0 ? `list set, ${set} subjects` : proposed > 0 ? `list proposed, ${proposed} subjects` : "no list yet";
+  const c = subjectCounts(db);
+  console.log(`Subject tags (${list}):`);
+  console.log(`  With a subject:   ${c.with_subject} (${c.through_topics} through topic words, ${c.tagged} tagged)`);
+  console.log(`  Unsure:           ${c.unsure}`);
+  console.log(`  No subject fits:  ${c.no_fit}`);
+  console.log(`  Not yet tagged:   ${c.not_yet_tagged}`);
 }
 
 export function cmdErrors(limit = 20): void {

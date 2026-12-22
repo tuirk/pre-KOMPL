@@ -11,6 +11,11 @@
   "bin": {
     "pre-kompl": "bin/pre-kompl.js"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "skills/"
+  ],
   "engines": {
     "node": ">=22"
   },

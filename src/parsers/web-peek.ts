@@ -279,8 +279,11 @@ function collectJsonLdTypes(node: any, out: string[]): void {
   const t = node["@type"];
   if (typeof t === "string") out.push(t);
   else if (Array.isArray(t)) for (const x of t) if (typeof x === "string") out.push(x);
-  // recurse into @graph and nested objects
+  // Recurse into @graph and mainEntity (schema.org's "primary entity" of a page)
+  // only. Other nested objects (author, image, publisher, itemReviewed) describe
+  // supporting parts, and reading them would label the page with their types.
   if (Array.isArray(node["@graph"])) collectJsonLdTypes(node["@graph"], out);
+  if (node.mainEntity && typeof node.mainEntity === "object") collectJsonLdTypes(node.mainEntity, out);
 }
 
 function extractFromJsonLd(node: any): { title: string | null; description: string | null } {

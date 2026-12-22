@@ -2,6 +2,7 @@
 // Single-writer single-process. Native build ships SQLite with FTS5 enabled.
 // Schema is created idempotently on every open via CREATE TABLE IF NOT EXISTS.
 import Database from "better-sqlite3";
+import { copyFileSync, constants as fsConstants } from "node:fs";
 import { CANONICALIZATION_RULES_VERSION } from "./config.js";
 import { stripBrowserRootFolder } from "./parsers/browser-bookmarks.js";
 
@@ -181,9 +182,189 @@ export function openDb(path: string, opts?: { readonly?: boolean }): DB {
     );
   }
 
+  // Structure steps go first on the read-write path: their backup must capture the
+  // catalog before the FTS and folder-root migrations below write to it.
+  if (!opts?.readonly) upgradeSchemaIfNeeded(db, path);
   migrateInstancesFtsIfNeeded(db);
   if (!opts?.readonly) migrateFolderRootsIfNeeded(db);
   return db;
+}
+
+// ── Numbered structure upgrade steps ───────────────────────────────────────
+// Structure changes for catalogs that already exist. The version on disk is
+// meta.schema_version (missing = 0); each step above it runs once, in order.
+//
+// A step that has shipped is never edited: catalogs out there already ran it, so
+// a later change is a new step. Lanes built in parallel renumber their steps when
+// they merge (D-011). These steps don't bump CANONICALIZATION_RULES_VERSION; they
+// change no URL.
+//
+// The new tables stay out of SCHEMA_SQL on purpose: SCHEMA_SQL runs on read-only
+// opens too, and a CREATE TABLE there would try to write to a read-only catalog
+// that hasn't been upgraded yet.
+export const SCHEMA_STEPS: ReadonlyArray<{ version: number; name: string; sql: string }> = [
+  {
+    version: 1,
+    name: "subject structure",
+    // Only the columns later Features' acceptance criteria name; they add more
+    // through step 2 and up. Subjects get their own tables rather than rows in
+    // `authorities`: they need two notes, a state, an origin and topic groups
+    // (docs/decisions/subject-design.md). Tags stay apart from topic mappings.
+    sql: `
+CREATE TABLE IF NOT EXISTS subjects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  for_note TEXT,
+  not_for_note TEXT,
+  state TEXT NOT NULL DEFAULT 'proposed',
+  origin TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_subjects_state ON subjects(state);
+
+CREATE TABLE IF NOT EXISTS topic_groups (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  subject_id TEXT REFERENCES subjects(id),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS topic_group_variants (
+  variant TEXT PRIMARY KEY,
+  group_id TEXT NOT NULL REFERENCES topic_groups(id)
+);
+CREATE INDEX IF NOT EXISTS idx_topic_group_variants_group ON topic_group_variants(group_id);
+
+CREATE TABLE IF NOT EXISTS samples (
+  id TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sample_saves (
+  sample_id TEXT NOT NULL REFERENCES samples(id),
+  instance_id TEXT NOT NULL REFERENCES instances(id),
+  position INTEGER NOT NULL,
+  summary TEXT,
+  PRIMARY KEY (sample_id, instance_id)
+);
+
+CREATE TABLE IF NOT EXISTS trial_runs (
+  id TEXT PRIMARY KEY,
+  sample_id TEXT NOT NULL REFERENCES samples(id),
+  run_number INTEGER NOT NULL,
+  list_order_json TEXT NOT NULL,
+  fresh_context INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS subject_tags (
+  id TEXT PRIMARY KEY,
+  instance_id TEXT NOT NULL REFERENCES instances(id),
+  subject_id TEXT REFERENCES subjects(id),
+  outcome TEXT NOT NULL,
+  quote TEXT,
+  wish TEXT,
+  made_by TEXT NOT NULL DEFAULT 'agent',
+  trial_run_id TEXT REFERENCES trial_runs(id),
+  batch_id TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_subject_tags_instance ON subject_tags(instance_id);
+CREATE INDEX IF NOT EXISTS idx_subject_tags_subject ON subject_tags(subject_id);
+CREATE INDEX IF NOT EXISTS idx_subject_tags_batch ON subject_tags(batch_id);
+
+CREATE TABLE IF NOT EXISTS subject_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  changed_at INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  subject_id TEXT,
+  old_json TEXT,
+  new_json TEXT,
+  asked_by TEXT NOT NULL,
+  batch_id TEXT,
+  undone_at INTEGER
+);
+`,
+  },
+];
+
+function upgradeSchemaIfNeeded(db: DB, path: string): void {
+  const row = db
+    .prepare("SELECT value FROM meta WHERE key = 'schema_version'")
+    .get() as { value: string } | undefined;
+  let current = row ? Number(row.value) : 0;
+  const pending = SCHEMA_STEPS.filter((s) => s.version > current);
+  if (pending.length === 0) return;
+  const target = pending[pending.length - 1].version;
+
+  // Backup first: the catalog may be the user's only copy, and a structure change
+  // must never run without one (PRD NFR-2). A brand-new catalog has nothing to lose.
+  const { has_data } = db
+    .prepare("SELECT EXISTS(SELECT 1 FROM items) OR EXISTS(SELECT 1 FROM instances) AS has_data")
+    .get() as { has_data: number };
+  let backupPath: string | null = null;
+  if (has_data) {
+    backupPath = `${path}.bak-before-upgrade-v${target}-${backupStamp(new Date())}`;
+    try {
+      // Recent rows can live only in the WAL file. TRUNCATE folds them into the main
+      // file, so copying that one file captures the whole catalog. busy != 0 means
+      // another connection kept part of the WAL back, and the copy would be stale.
+      const [ck] = db.pragma("wal_checkpoint(TRUNCATE)") as Array<{ busy: number }>;
+      if (!ck || ck.busy !== 0) throw new Error("the catalog is busy (WAL checkpoint incomplete)");
+      // COPYFILE_EXCL: never overwrite an older backup.
+      copyFileSync(path, backupPath, fsConstants.COPYFILE_EXCL);
+    } catch (e) {
+      // No backup, no structure change. Every other command keeps working on the
+      // catalog as it is, and the next read-write open tries again.
+      console.error(
+        `Warning: could not back up the catalog before upgrading its structure to v${target}: ` +
+          `${(e as Error).message}. The catalog was not changed (still v${current}).`
+      );
+      return;
+    }
+  }
+
+  for (const step of pending) {
+    try {
+      // The meta write sits inside the step's transaction, so a failed step leaves
+      // neither its tables nor a version number behind.
+      db.transaction(() => {
+        db.exec(step.sql);
+        db.prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)"
+        ).run(String(step.version));
+      })();
+    } catch (e) {
+      // Don't throw: a failed upgrade must leave the catalog usable (NFR-2), and the
+      // next open retries from the version that did land.
+      const backupNote = backupPath ? ` Backup of the previous file: ${backupPath}` : "";
+      console.error(
+        `Warning: upgrading the catalog structure to v${step.version} (${step.name}) failed: ` +
+          `${(e as Error).message}. The catalog is unchanged at v${current} and still works.${backupNote}`
+      );
+      return;
+    }
+    current = step.version;
+  }
+
+  // stderr, never stdout: `--json` output must stay parseable.
+  const names = pending.map((s) => s.name).join(", ");
+  console.error(
+    `Upgraded the catalog structure to v${target} (${names}).` +
+      (backupPath ? ` Backup of the previous file: ${backupPath}` : "")
+  );
+}
+
+// Local time, YYYYMMDD-HHMMSS, matching the catalog.db.bak-before-<what>-<date> habit.
+function backupStamp(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-` +
+    `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+  );
 }
 
 // One-time data migration: catalogs ingested before browser root containers

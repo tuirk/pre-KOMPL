@@ -49,7 +49,7 @@ npm run typecheck
 # Run the CLI directly
 npx tsx --no-warnings src/cli.ts <subcommand>
 
-# Subcommands: ingest, status, errors, partials, reclassify, search, rebuild-fts, sql
+# Subcommands: ingest, status, errors, partials, reclassify, kinds, subjects gather/sample/summaries/propose/list/trial/trial-tags/single-run/set, search, rebuild-fts, sql
 # search flags: --source, --kind, --folder, --creator, --topic, --status, --partial, --limit, --json
 # sql: read-only SELECT/WITH; --json for row objects; --limit appends LIMIT when query has none
 # See README.md for examples.
@@ -59,7 +59,7 @@ There is no test runner, no linter, no formatter configured. Don't add them on a
 
 ## Code layout
 
-Project memory lives in `.project/` and Claude Code rules in `.claude/rules/` (see Project Memory below). There are no test folders: `test-fixtures/` is a git-ignored scratch area for catalog copies and synthetic exports.
+Project memory lives in `.project/` and Claude Code rules in `.claude/rules/` (see Project Memory below). There are no test folders: `test-fixtures/` is a git-ignored scratch area for catalog copies and synthetic exports, and the only place `harness/` reads or writes catalogs.
 
 ```
 src/
@@ -76,6 +76,11 @@ src/
   authorities.ts      # creator/subject authority records
   authority-lookup.ts # find-or-create an authority by URL handle
   reclassify.ts       # re-apply pure-logic rules to existing rows
+  subject-gather.ts   # `subjects gather`: topic groups by spelling rules + clue counts (read-only)
+  subject-sample.ts   # `subjects sample` / `summaries`: the stored build sample and the agent's summaries
+  subject-list.ts     # `subjects propose` / `list`: list rules (checkListRules), proposed list storage, the trial's fix round
+  subject-checks.ts   # pure tag checks: quote in the save's own text, thin-evidence rule (shared with bulk tagging)
+  subject-trial.ts    # `subjects trial` / `trial-tags` / `single-run` / `set`: the two-run trial, its figures and setting the list
   firecrawl.ts        # Firecrawl /v2/scrape rescue path for web URLs
   types.ts            # RawBookmark, Kind, shared types
   parsers/
@@ -90,6 +95,7 @@ src/
                           #   2) call upsertInstanceFts(db, instance_id)
                           #   3) write the Item
                           #   4) call upsertInstanceFts again (folder_paths may have changed)
+harness/              # builder-only known-answer harness (D-010): load a test catalog offline, score a run, build the silver check; not published, not a test runner
 ```
 
 ## Conventions
@@ -98,7 +104,7 @@ src/
 - **ESM only.** `"type": "module"`. Use `.js` extensions in imports (`./db.js` even though the file is `db.ts`).
 - **SQLite access** goes through `better-sqlite3` (synchronous API). Don't introduce another driver. Don't add an async query layer.
 - **FTS5 maintenance** is manual via `upsertInstanceFts` / `removeInstanceFts` in `db.ts`. Every code path that INSERTs or UPDATEs an Instance row, or that writes an Item whose `bookmark_folder_path` is new, must call `upsertInstanceFts(db, instance_id)` after the write. Triggers were considered and rejected — explicit calls are auditable. GitHub `topics[]` from `source_payload_json` are indexed in the FTS `topics` column (see [docs/decisions/subject-authorities-deferred.md](./docs/decisions/subject-authorities-deferred.md)).
-- **Idempotent schema.** `CREATE TABLE IF NOT EXISTS` everywhere. Schema migrations live inline in `openDb`; bump `CANONICALIZATION_RULES_VERSION` only when canonicalization rules themselves change, not for arbitrary schema edits.
+- **Idempotent schema.** `CREATE TABLE IF NOT EXISTS` everywhere. Schema migrations live inline in `openDb`; bump `CANONICALIZATION_RULES_VERSION` only when canonicalization rules themselves change, not for arbitrary schema edits. Structure changes for existing catalogs are numbered steps in `SCHEMA_STEPS` (`db.ts`), run with a backup first and never on read-only opens; a step that has shipped is never edited.
 - **Dedup composites differ by source.** Don't unify them:
 
   | Source  | Item composite                                                |

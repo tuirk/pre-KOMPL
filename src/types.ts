@@ -12,21 +12,8 @@ export type AccessStatus =
   | "private"
   | "unknown";
 
-export type Kind =
-  | "video"
-  | "video-playlist"
-  | "creator-page"
-  | "github-repo"
-  | "github-creator-page"
-  | "tweet"
-  | "article"
-  | "blog-post"
-  | "paper"
-  | "docs"
-  | "forum-post"
-  | "paywalled"
-  | "other"
-  | "gist-stub"; // out-of-scope routing for gists
+import type { Kind } from "./kinds.js";
+export type { Kind };
 
 export type ErrorType =
   | "no_url"

@@ -24,7 +24,7 @@ The skill in [`skills/pre-kompl-search/`](./skills/pre-kompl-search/SKILL.md) is
 
 So "what did I save about showing uncertainty in AI answers?" comes back as the papers, talks, repos and posts you saved on it, with a line on why each one matters, instead of a raw result list.
 
-To install the skill, copy the `skills/pre-kompl-search/` folder into the skills directory your agent loads from (for Claude Code, `~/.claude/skills/`). The skill calls the `pre-kompl` command, so run `npm link` once in the repo folder (see [Install](#install)). Agents without skill support can be given `SKILL.md` as plain instructions.
+To install the skill, run `pre-kompl install-skill`; it installs or updates the skill in `~/.agents/skills` and `~/.claude/skills`. Other agents can copy the `skills/pre-kompl-search/` folder into their skills folder. The skill calls the `pre-kompl` command, so run `npm link` once in the repo folder (see [Install](#install)). Agents without skill support can be given `SKILL.md` as plain instructions.
 
 ## pre-KOMPL and KOMPL
 
@@ -41,6 +41,7 @@ git clone https://github.com/tuirk/pre-KOMPL.git
 cd pre-KOMPL
 npm install
 npm link        # puts the pre-kompl command on your PATH, for you and your agent
+pre-kompl install-skill   # copies the skill into ~/.agents/skills and ~/.claude/skills
 ```
 
 `better-sqlite3` ships prebuilt binaries for Windows, macOS and Linux on current Node versions, so common platforms need no compiler. There is no build step; TypeScript runs through `tsx`. Without `npm link`, run the CLI from the repo folder as `npx pre-kompl <command>`.
@@ -127,7 +128,7 @@ Search is one BM25-ranked full-text query across title, description, folder name
 | Flag | Meaning |
 | --- | --- |
 | `--source <list>` | `github`, `youtube`, `web`, `twitter` (comma-separated) |
-| `--kind <list>` | e.g. `video`, `github-repo`, `article`, `tweet`, `docs`, `paper` |
+| `--kind <list>` | e.g. `video`, `repository`, `article`, `social-post`, `docs`, `paper`; see `pre-kompl kinds` |
 | `--folder <prefix>` | Folder path starts with this, e.g. `Research` or `Research\|Agents` |
 | `--creator <list>` | Creator name prefix, e.g. a YouTube channel |
 | `--topic <list>` | GitHub topic prefix |
@@ -142,10 +143,24 @@ An empty query needs at least one filter. The default output groups hits by sour
 
 | Command | What it does |
 | --- | --- |
-| `pre-kompl status` | Counts by source, kind and status |
+| `pre-kompl status` | Counts by source, kind and status, and how many saves' format is still unknown (`website`, `webpage` and `other` together), and the subject-tag counts (with a subject, unsure, no subject fits, not yet tagged) |
 | `pre-kompl partials [-n <count>]` | Incomplete rows, grouped by reason |
 | `pre-kompl errors [-n <count>]` | Inputs that failed to ingest |
-| `pre-kompl reclassify` | Re-applies logic-only rules (dead-link detection and similar) to existing rows; no network |
+| `pre-kompl reclassify` | Re-applies logic-only rules (the kind rules for web saves, dead-link detection and similar) to existing rows; no network. The first run after an upgrade can move many web saves to a new kind |
+| `pre-kompl kinds [--json]` | Lists the 21 kind values, each with what it is for and not for |
+| `pre-kompl subjects gather [--min-saves <n>] [--json]` | The evidence for building a subject list: GitHub topic groups made by spelling rules, and clues (video tags, title words, sites, channels) on at least 3 saves; reads only |
+| `pre-kompl subjects sample [--size <n>] [--redraw] [--json]` | Draws once, stores and prints the build sample: 50 saves without GitHub topics, spread across sources and folders; `--redraw` replaces it only before any subject list exists |
+| `pre-kompl subjects summaries <file\|-> [--json]` | Stores the agent's one-line summary for build-sample saves (`{ "summaries": { "<save id>": "one line" } }`) |
+| `pre-kompl subjects propose <file\|-> [--json]` | Checks a proposed subject list against the list rules and stores it as proposed; refused until every sample save has a summary. A new proposal replaces the proposed list, and a subject with the same name keeps its identifier; and, after a trial that crossed a threshold, the one fix round (subjects it leaves out are retired, not deleted) |
+| `pre-kompl subjects list [--json]` | The stored subjects: identifier, name, state, origin, notes and topic groups |
+| `pre-kompl subjects trial [--size <n>] [--run <1\|2>] [--json]` | Draws once, stores and prints the trial sample: 30 saves outside the build sample and the topic mappings, spread across sources and folders, with two recorded list orders (run 2 is run 1 reversed); `--run` shows one run's order only |
+| `pre-kompl subjects trial-tags <file\|-> [--min-own-text <n>] [--min-agreement <pct>] [--max-no-fit <pct>] [--max-share <pct>] [--json]` | Stores one trial run's tags (`{ "run": 1, "tags": [ { "save", "subject", "quote" } or { "save", "subject": null, "wish" } ] }`; run 2 also sends `"fresh_context": true`). A subject counts only when its quote is in the save's own title, description, address or video tags; dead pages and saves with under 15 letters and digits of own text are stored as unsure. The run that completes the trial reports agreement, the no-fit share and the largest subject's share, and sets the list at once unless a threshold (80%, 20%, a third) is crossed |
+| `pre-kompl subjects single-run [--max-no-fit <pct>] [--max-share <pct>] [--json]` | Records that the second run could not start in a fresh context; the trial completes on run 1 alone, recorded as "single run" |
+| `pre-kompl subjects set [--json]` | Sets the proposed list after a complete trial: after its one fix round, or keeping the list as it is |
+| `pre-kompl subjects queue [--limit <n>] [--json]` | The saves still to tag (no batch tag, no topic mapping), 50 at a time in id order, with their evidence and the set list; refused until the trial is recorded and the list is set |
+| `pre-kompl subjects tag <file\|-> [--min-own-text <n>] [--json]` | Stores one batch of tags (`{ "tags": [ { "save", "subject", "quote" } or { "save", "subject": null, "wish" } ] }`) through the same quote check and thin-evidence rule as the trial; saves the two trial runs disagreed on are stored as unsure, and any mistake refuses the whole batch. A tagged save is re-tagged only after its batch is undone |
+| `pre-kompl subjects undo-batch <batch-id> [--json]` | Undoes a whole batch: its tags are removed, so its saves are not yet tagged again; the change log keeps a copy of the batch |
+| `pre-kompl subjects review [--batch <id> \| --subject <id\|name>] [--json]` | Shows the stored batches, one batch's tags, or one subject's tags with unsure tags apart; reads only, and never required |
 | `pre-kompl rebuild-fts` | Rebuilds the search index; normally automatic |
 | `pre-kompl sql "<query>"` | Read-only SQL, see below |
 
@@ -165,6 +180,7 @@ The database is opened read-only and only `SELECT` / `WITH` statements are accep
 Ingest skips resources already in the catalog, so it never re-fetches them.
 
 - When an update only changes logic (dead-link detection, status rules), run `pre-kompl reclassify`. It's fast, deterministic and costs no API calls.
+- Web saves keep the page's own type labels (og:type and JSON-LD types), so a later change to the kind rules for labels applies through `reclassify`. Saves ingested before this version have no labels until they are ingested again.
 - When you need fresh data, for example after adding an API key, delete the catalog file and run `ingest` again.
 - If `CANONICALIZATION_RULES_VERSION` in `src/config.ts` changes, the old catalog refuses to open until you delete it and re-ingest.
 

@@ -47,7 +47,7 @@ export async function ingestYouTube(ctx: IngestContext, bookmarks: RawBookmark[]
   // For each native_id: one Instance gets created (or skipped if already in DB);
   // N Items get created (one per RawBookmark).
   const groupedByNativeId = new Map<string, {
-    kind: "video" | "video-playlist" | "creator-page";
+    kind: "video" | "video-playlist" | "profile";
     canonical: string;
     bookmarks: RawBookmark[];
   }>();
@@ -348,7 +348,7 @@ function createChannelInstanceForGroup(
       work_id, access_status, is_archived_url,
       ingest_status, partial_reason, fetched_at
     )
-    VALUES (?, 'youtube', 'creator-page', ?, ?, ?, ?, ?, ?, '[]', ?, 'live', 0, 'ok', NULL, ?)
+    VALUES (?, 'youtube', 'profile', ?, ?, ?, ?, ?, ?, '[]', ?, 'live', 0, 'ok', NULL, ?)
   `).run(
     instanceId, ch.channelId, g.canonical,
     ch.title, ch.description, JSON.stringify({ topic_urls: ch.topicCategories, subscriber_count: ch.subscriberCount }),
@@ -584,7 +584,7 @@ async function resolveChannelPageGroup(
       return;
     }
     // Channel ID didn't return (no API or channel deleted)
-    createPartialNoApiInstanceForGroup(ctx, g, "creator-page",
+    createPartialNoApiInstanceForGroup(ctx, g, "profile",
       apiKey ? "channel_not_returned_by_api" : "missing_api_key");
     return;
   }
@@ -595,8 +595,9 @@ async function resolveChannelPageGroup(
   if (localMatch && localMatch.external_ids.youtube_channel_id) {
     const channelId = localMatch.external_ids.youtube_channel_id;
     // Check if we already have a creator-page Instance for this channel
+    // ('creator-page' covers catalogs not yet re-sorted; remove with FU-010)
     const existingInst = ctx.db.prepare(
-      "SELECT id FROM instances WHERE source = 'youtube' AND native_id = ? AND kind = 'creator-page' LIMIT 1"
+      "SELECT id FROM instances WHERE source = 'youtube' AND native_id = ? AND kind IN ('profile', 'creator-page') LIMIT 1"
     ).get(channelId) as { id: string } | undefined;
     if (existingInst) {
       for (const bm of g.bookmarks) upsertItem(ctx, "youtube", existingInst.id, bm, g.canonical);
@@ -624,7 +625,7 @@ async function resolveChannelPageGroup(
   // Case 3: API resolution. Try forHandle first (modern @ URLs), then forUsername (legacy /user/).
   // Skip entirely if no API key.
   if (!apiKey) {
-    createPartialNoApiInstanceForGroup(ctx, g, "creator-page", "missing_api_key");
+    createPartialNoApiInstanceForGroup(ctx, g, "profile", "missing_api_key");
     return;
   }
 
@@ -643,8 +644,9 @@ async function resolveChannelPageGroup(
   if (fetched) {
     // Did the API return a channel we already have an Instance for?
     if (ctx.hasSeenInstance("youtube", fetched.channelId)) {
+      // 'creator-page' covers catalogs not yet re-sorted; remove with FU-010
       const existingInst = ctx.db.prepare(
-        "SELECT id FROM instances WHERE source = 'youtube' AND native_id = ? AND kind = 'creator-page' LIMIT 1"
+        "SELECT id FROM instances WHERE source = 'youtube' AND native_id = ? AND kind IN ('profile', 'creator-page') LIMIT 1"
       ).get(fetched.channelId) as { id: string } | undefined;
       if (existingInst) {
         for (const bm of g.bookmarks) upsertItem(ctx, "youtube", existingInst.id, bm, g.canonical);
@@ -656,7 +658,7 @@ async function resolveChannelPageGroup(
   }
 
   // Resolution failed at every step.
-  createPartialNoApiInstanceForGroup(ctx, g, "creator-page", "channel_handle_resolution_failed");
+  createPartialNoApiInstanceForGroup(ctx, g, "profile", "channel_handle_resolution_failed");
 }
 
 // Variant of createChannelInstanceForGroup that lets the caller specify status/reason
@@ -704,7 +706,7 @@ function createChannelInstanceForGroupWithStatus(
       work_id, access_status, is_archived_url,
       ingest_status, partial_reason, fetched_at
     )
-    VALUES (?, 'youtube', 'creator-page', ?, ?, ?, ?, ?, ?, '[]', ?, 'live', 0, ?, ?, ?)
+    VALUES (?, 'youtube', 'profile', ?, ?, ?, ?, ?, ?, '[]', ?, 'live', 0, ?, ?, ?)
   `).run(
     instanceId, ch.channelId, canonicalChannel,
     ch.title, ch.description, JSON.stringify(sourcePayload),

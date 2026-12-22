@@ -8,6 +8,7 @@ import { ogPeek, isBrandDefaultTitle } from "../parsers/web-peek.js";
 import { fcScrape } from "../firecrawl.js";
 import { createWorkForInstance, newItemId, findOrCreateCreatorAuthority } from "../authorities.js";
 import { findFolderRenameCandidate } from "../dedup.js";
+import { kindForWebSave, type PageLabels } from "../kind-rules.js";
 
 const DONT_RETRY_HOSTS = new Set([
   "nytimes.com", "ft.com", "wsj.com", "bloomberg.com",
@@ -83,7 +84,9 @@ async function ingestOne(ctx: IngestContext, bm: RawBookmark): Promise<"created"
   let peekStatus = "peek_skipped"; // default when we don't peek (paywalled host)
   let ingestStatus: "ok" | "partial" = "partial";
   let partialReason: string | null = "peek_not_attempted";
-  let kind: Kind = "other";
+  // The page's own type labels, kept on every new save (empty when the page was not
+  // read) so the kind rules can re-read them later without a fetch.
+  const pageLabels: PageLabels = { og_type: null, json_ld_types: [] };
   let fcCalled = false;
   let fcStatus: string | null = null; // "success" or failure_reason; null when not called
 
@@ -100,10 +103,8 @@ async function ingestOne(ctx: IngestContext, bm: RawBookmark): Promise<"created"
         imageUrl = peek.image_url;
         author = peek.author;
         language = peek.language;
-        // Kind heuristics
-        if (peek.json_ld_types.some((t) => /Article|NewsArticle|BlogPosting/.test(t))) kind = "article";
-        else if (peek.json_ld_types.some((t) => /ScholarlyArticle/.test(t))) kind = "paper";
-        else if (peek.og_type === "article") kind = "article";
+        pageLabels.og_type = peek.og_type;
+        pageLabels.json_ld_types = [...new Set(peek.json_ld_types)];
         // partial vs ok
         const brandDefault = isBrandDefaultTitle(title, canon.canonical);
         if (brandDefault) {
@@ -116,7 +117,6 @@ async function ingestOne(ctx: IngestContext, bm: RawBookmark): Promise<"created"
       } else if (peek.status === "not_html") {
         ingestStatus = "partial";
         partialReason = "not_html";
-        kind = "other";
       } else {
         ingestStatus = "partial";
         partialReason = peek.status; // "blocked" | "no_og_tags" | "failed"
@@ -128,7 +128,6 @@ async function ingestOne(ctx: IngestContext, bm: RawBookmark): Promise<"created"
   } else {
     ingestStatus = "partial";
     partialReason = "paywalled";
-    kind = "paywalled";
   }
 
   // ── Firecrawl rescue ─────────────────────────────────────────────────────
@@ -242,7 +241,11 @@ async function ingestOne(ctx: IngestContext, bm: RawBookmark): Promise<"created"
     fc_called: fcCalled,
     fc_status: fcStatus,
     fc_status_code: fcStatusCode,
+    page_labels: pageLabels,
   };
+  // Kind from the canonical address and the same labels the payload stores, so a
+  // later `reclassify` always gives the same kind as ingest did.
+  const kind: Kind = kindForWebSave({ url: canon.canonical, labels: pageLabels });
 
   ctx.db.prepare(`
     INSERT INTO instances (

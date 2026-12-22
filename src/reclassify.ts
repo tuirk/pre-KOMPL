@@ -15,6 +15,11 @@
 //   - Dead-link detection (hard via fc_status_code, soft via title pattern)
 //   - Brand-default detection (tightened heuristic)
 //   - Legacy resolved_via_local_authority migration
+//   - Web kinds: every web row gets the kind the kind rules give its canonical
+//     address and its stored page labels (src/kind-rules.ts), the same function
+//     ingest calls
+//   - Kind renames for other sources (PRD Amendments 1 and 2): old kind names
+//     become their format names, and the removed `gist-stub` kind becomes `other`
 //
 // Rules requiring network re-fetch (e.g., re-call Firecrawl on a row that was
 // previously partial:blocked) are out of scope — those need a separate path that
@@ -24,6 +29,8 @@ import type { DB } from "./db.js";
 import { upsertInstanceFts } from "./db.js";
 import { isBrandDefaultTitle } from "./parsers/web-peek.js";
 import { looksLikeDeadLinkTitle } from "./sources/web.js";
+import { OLD_KIND_NAMES } from "./kinds.js";
+import { kindForWebSave, pageLabelsFromPayload } from "./kind-rules.js";
 
 export interface ReclassifyResult {
   scanned: number;
@@ -36,6 +43,7 @@ interface InstanceRow {
   id: string;
   source: string;
   url_canonical: string;
+  kind: string;
   title: string | null;
   source_payload_json: string;
   ingest_status: string;
@@ -70,47 +78,77 @@ export function reclassifyAll(db: DB): ReclassifyResult {
   };
 
   const rows = db.prepare(
-    `SELECT id, source, url_canonical, title, source_payload_json, ingest_status, partial_reason
+    `SELECT id, source, url_canonical, kind, title, source_payload_json, ingest_status, partial_reason
      FROM instances`
   ).all() as unknown as InstanceRow[];
 
   const update = db.prepare(
     `UPDATE instances
-     SET ingest_status = ?, partial_reason = ?, source_payload_json = ?
+     SET ingest_status = ?, partial_reason = ?, source_payload_json = ?, kind = ?
      WHERE id = ?`
   );
 
   for (const row of rows) {
     result.scanned++;
     const evaluation = evaluateRow(row);
-    if (evaluation === null) {
+    const newKind = currentKind(row);
+    const kindChanged = newKind !== row.kind;
+    if (evaluation === null && !kindChanged) {
       result.unchanged++;
       continue;
     }
 
-    const transitionKey = transitionLabel(row, evaluation);
-    result.transitions[transitionKey] = (result.transitions[transitionKey] ?? 0) + 1;
+    if (kindChanged) {
+      const kindKey = `kind ${row.kind} → ${newKind}`;
+      result.transitions[kindKey] = (result.transitions[kindKey] ?? 0) + 1;
+    }
+    if (evaluation !== null) {
+      const transitionKey = transitionLabel(row, evaluation);
+      result.transitions[transitionKey] = (result.transitions[transitionKey] ?? 0) + 1;
+    }
     if (result.samples.length < 8) {
-      result.samples.push({
-        from: stateLabel(row.ingest_status, row.partial_reason),
-        to: stateLabel(evaluation.ingest_status, evaluation.partial_reason),
-        url: row.url_canonical,
-        reason: evaluation.reasonNote,
-      });
+      result.samples.push(evaluation !== null
+        ? {
+          from: stateLabel(row.ingest_status, row.partial_reason),
+          to: stateLabel(evaluation.ingest_status, evaluation.partial_reason),
+          url: row.url_canonical,
+          reason: evaluation.reasonNote,
+        }
+        : {
+          from: `kind ${row.kind}`, to: `kind ${newKind}`, url: row.url_canonical,
+          reason: row.source === "web" ? "kind rules" : "kind rename",
+        });
     }
 
+    // Kind and status change are written together, in one UPDATE on the row.
     update.run(
-      evaluation.ingest_status,
-      evaluation.partial_reason,
-      evaluation.source_payload_json,
+      evaluation ? evaluation.ingest_status : row.ingest_status,
+      evaluation ? evaluation.partial_reason : row.partial_reason,
+      evaluation ? evaluation.source_payload_json : row.source_payload_json,
+      newKind,
       row.id
     );
-    // Reclassify changes ingest_status/partial_reason which are searchable FTS
+    // Reclassify changes ingest_status/partial_reason/kind which are searchable FTS
     // columns (used for filtering). Re-sync the FTS row from live instance data.
     upsertInstanceFts(db, row.id);
   }
 
   return result;
+}
+
+// The row's kind under the current rules. A web row's kind comes from its canonical
+// address and the page labels stored in its payload, exactly as at ingest, so ingest
+// and re-sort always agree (this also gives the removed `paywalled` kind a format).
+// Other sources keep the kind their pipeline set: old names map to their new name,
+// `gist-stub` becomes `other`.
+function currentKind(row: InstanceRow): string {
+  if (row.source === "web") {
+    return kindForWebSave({ url: row.url_canonical, labels: pageLabelsFromPayload(row.source_payload_json) });
+  }
+  const renamed = OLD_KIND_NAMES[row.kind];
+  if (renamed) return renamed;
+  if (row.kind === "gist-stub") return "other";
+  return row.kind;
 }
 
 interface Evaluation {

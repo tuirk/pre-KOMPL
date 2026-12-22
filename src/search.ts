@@ -6,6 +6,7 @@
 // Zero-result fallback: drop rightmost AND token, then OR across remaining tokens.
 
 import type { DB } from "./db.js";
+import { expandKindFilter } from "./kinds.js";
 
 export interface SearchOptions {
   limit?: number;
@@ -176,7 +177,11 @@ export function searchCatalog(
   opts: SearchOptions = {}
 ): SearchResult {
   const limit = Math.min(opts.limit ?? DEFAULT_LIMIT, MAX_LIMIT);
-  const filters = opts.facet_filters ?? {};
+  const rawFilters = opts.facet_filters ?? {};
+  // Old kind names match the same saves as their new names for one release (FU-010).
+  const filters = rawFilters.kind && rawFilters.kind.length > 0
+    ? { ...rawFilters, kind: expandKindFilter(rawFilters.kind) }
+    : rawFilters;
   const statusFilter =
     filters.ingest_status === undefined ? ["ok"] : filters.ingest_status;
 
