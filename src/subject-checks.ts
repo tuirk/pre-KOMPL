@@ -17,16 +17,6 @@ export const DEFAULT_MIN_OWN_TEXT = 15;
 // A quote of one or two characters is found almost anywhere, so it proves nothing.
 export const QUOTE_MIN_CHARS = 3;
 
-// The partial reasons that mean the page itself is gone or isn't the saved page.
-// Today only `dead_link` is written: by src/sources/web.ts (a hard HTTP 400+ or a
-// soft dead-page title) and by src/reclassify.ts (a recorded upstream 400+). No
-// ingest path writes `parked` or `taken_over` yet; FEATURE-015's loader and
-// FEATURE-027's recheck are where those signals come from (FU-016).
-// `video_not_returned_by_api` is left out on purpose: `fetchVideos` in
-// src/sources/youtube.ts also writes it for every video of a batch whose API call
-// failed, and those saves keep their bookmark title, so it doesn't mean "dead".
-export const DEAD_PAGE_REASONS = new Set(["dead_link", "parked", "taken_over"]);
-
 export interface SaveEvidence {
   id: string;
   source: string;
@@ -110,6 +100,78 @@ export function checkQuote(quote: string, save: SaveEvidence): { found_in: Found
   return { found_in: null, in_folder: save.folder_paths.some((p) => holds(p.split("|").join(" "), q)) };
 }
 
+// D-026: a quote found but made only of stopwords, address parts or the save's own
+// host ("com", "the github") is found on almost every save, so it proves nothing.
+// A path word is not a host label, so "react" for github.com/facebook/react passes.
+export const QUOTE_STOPWORDS = new Set([
+  "the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with", "by", "at", "from", "is", "are", "be", "this",
+  "that", "it", "its", "as", "how", "what", "why", "your", "you", "my", "our", "we", "i", "s", "t", "vs", "de", "la",
+  "le", "el",
+]);
+const ADDRESS_WORDS = new Set(["www", "com", "org", "net", "io", "http", "https"]);
+
+function hostLabels(address: string): string[] {
+  try {
+    return new URL(address).hostname.toLowerCase().split(".").filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export function weakQuote(quote: string, save: SaveEvidence): boolean {
+  const words = loose(quote).split(" ").filter(Boolean);
+  const host = new Set(hostLabels(save.address));
+  return words.length > 0 && words.every((w) => QUOTE_STOPWORDS.has(w) || ADDRESS_WORDS.has(w) || host.has(w));
+}
+
+// D-027: a wish that names no subject ("unknown", "n/a", the save's own site, no
+// letter at all) is the easy way out of no-fit; it would only clutter `subjects wishes`.
+// D-039: a short wish ("AI", "UX", "Go") is a real word, so it is no longer refused;
+// see `shortWish`.
+const PLACEHOLDER_WISHES = new Set(["unknown", "none", "n a", "na", "other", "general", "misc", "video unknown"]);
+
+const letterCount = (wish: string) => (wish.match(/\p{L}/gu) ?? []).length;
+
+export function placeholderWish(wish: string, save: SaveEvidence): boolean {
+  const w = loose(wish);
+  if (PLACEHOLDER_WISHES.has(w)) return true;
+  if (letterCount(wish) === 0) return true;
+  const host = hostLabels(save.address).filter((l, i) => !(i === 0 && l === "www"));
+  if (host.length === 0) return false;
+  return w === loose(host.join(".")) || (host.length > 1 && w === loose(host.slice(0, -1).join(".")));
+}
+
+// D-039: a wish with one or two letters ("AI", "UX", "Go", "C++", "3D") stays on its save
+// as a tag word, but is too short to name a subject on its own, so `subjects wishes`,
+// `add-wished` and upkeep never offer it.
+export function shortWish(wish: string): boolean {
+  const n = letterCount(wish);
+  return n > 0 && n < 3;
+}
+
+// The save's own fields, each cut to 200 characters, so a refusal shows the agent
+// what it can quote from.
+export function saveFields(save: SaveEvidence): { title: string; description: string; address: string; video_tags: string } {
+  const cut = (s: string | null) => (s ?? "").slice(0, 200);
+  return { title: cut(save.title), description: cut(save.description), address: cut(save.address), video_tags: cut(save.video_tags.join(", ")) };
+}
+
+// The longest run of the quote's own words, in order, that one field holds: it shows
+// how close the agent came and where.
+export function longestMatch(quote: string, save: SaveEvidence): { words: string; field: FoundIn } | null {
+  const words = loose(quote).split(" ").filter(Boolean);
+  const fields: Array<[FoundIn, string[]]> = [
+    ["title", [save.title ?? ""]], ["description", [save.description ?? ""]], ["address", [save.address]], ["video_tags", save.video_tags],
+  ];
+  for (let len = words.length; len > 0; len--) {
+    for (let i = 0; i + len <= words.length; i++) {
+      const run = words.slice(i, i + len).join(" ");
+      for (const [field, texts] of fields) if (texts.some((t) => holds(t, run))) return { words: run, field };
+    }
+  }
+  return null;
+}
+
 // The address counts as host (without `www.`) plus decoded path: the scheme, query
 // and fragment are the same noise on every save and would lift a thin save over the
 // length.
@@ -133,16 +195,16 @@ export function ownTextLength(save: SaveEvidence): number {
   return parts.reduce((n, p) => n + letterDigitCount(p), 0);
 }
 
-export type UnsureReason = "dead_page" | "thin_text";
+export type UnsureReason = "thin_text";
 
+// D-025: a dead page no longer makes a tag unsure; dead-page answers were about 90%
+// right, and the link state stays visible through `status` and search's status filter.
 export function thinEvidence(save: SaveEvidence, minOwnText: number): UnsureReason | null {
-  if (save.ingest_status === "partial" && save.partial_reason !== null && DEAD_PAGE_REASONS.has(save.partial_reason)) {
-    return "dead_page";
-  }
   return ownTextLength(save) < minOwnText ? "thin_text" : null;
 }
 
-export type TagCheck = "quote_found" | "quote_only_in_folder" | "quote_not_found" | "agent_no_fit";
+// `quote_too_weak` is set by batch intake (D-026), never by checkTag.
+export type TagCheck = "quote_found" | "quote_only_in_folder" | "quote_not_found" | "quote_too_weak" | "agent_no_fit";
 
 export interface TagAnswer { subject_id: string | null; subject_name: string | null; quote: string | null; wish: string | null }
 

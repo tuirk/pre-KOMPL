@@ -1,7 +1,7 @@
 {
   "project_name": "pre-KOMPL",
-  "phase": "weekly_closed",
-  "current_week": "week-02",
+  "phase": "weekly",
+  "current_week": "week-03",
   "current_feature": null,
   "current_week_branch": null,
   "current_feature_branch": null,
@@ -9,7 +9,7 @@
   "active_task": null,
   "automatic_repair_attempts": 0,
   "last_command": "/week-close",
-  "next_command": "/breakdown",
+  "next_command": "/week-start",
   "blocked": false,
   "blockers": [],
   "mvp_feature_ids": [
@@ -22,6 +22,8 @@
     "FEATURE-016"
   ],
   "mvp_status": "validated",
-  "last_session_at": "2026-12-22T23:30:00+03:00",
-  "last_verified_at": "2026-12-22T23:30:00+03:00"
+  "last_session_at": "2026-12-24T18:29:00+03:00",
+  "last_verified_at": "2026-12-24T18:29:00+03:00",
+  "parallel_lanes": [],
+  "parallel_lanes_note": "D-011 and the owner (2026-12-22, \"also do parallel tasking\"): three lanes, each Feature in its own git worktree under D:/pre-kompl-wt/; this checkout stays on the weekly branch as the coordinator view; Features merge into the weekly branch one at a time."
 }

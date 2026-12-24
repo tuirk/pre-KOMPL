@@ -532,3 +532,232 @@ Evidence limitations: manual checks MT-006 to MT-009 carried; plugin load in her
 Blockers / decisions: none
 Continuity IDs updated: FU-019, FU-021, FU-027, FU-030, FU-031, FU-032, FU-035, FU-036, FU-038, FU-040, FU-052 (another session), FU-053 to FU-056, LL-001, D-018 to D-036, MT-003, MT-004, MT-009
 Next: /breakdown for Amendment 3, then /week-start week 03
+
+## 2026-12-22 23:59
+
+Command: /breakdown (refine for PRD Amendment 3)
+Session type: backlog refinement
+Feature / tasks: new FEATURE-031 to 038 (TASK-077 to TASK-097), EPIC-008; FEATURE-011 re-scoped; docs ACs added to FEATURE-018, 019, 022, 026
+Summary: Recorded method v4 from the plan's section 4 with real decision IDs (D-018 to D-036), plus FEATURE-038 for the user-undo protection (D-036, FU-053), the replaceList edges (FU-054, FU-043) and part of FU-055; FEATURE-035 takes FU-055's once-per-sync rule and FU-042 item 2. Plan copied to .project/method-v4-plan.md. Roadmap: M7 added, Now/Next updated, Q15 and Q16 added. Follow-ups FU-044 to FU-051 and LL-002 recorded. tasks.md regenerated (it was stale for six week-02 Features).
+Changed files: .project/tasks.yml, tasks.md, roadmap.md, followups.md, handoff.md, state.json, session-log.md, method-v4-plan.md (new)
+Verification: backlog lint PASS (38 Features, 97 Tasks, Ready 17, Backlog 4)
+Evidence limitations: none; no code changed
+Blockers / decisions: none; week-03 cut line at /week-start (about 43h planned against about 34h)
+Continuity IDs updated: FU-043, FU-044 to FU-051, FU-053 to FU-055, LL-002
+Next: /mvp-slice
+
+## 2026-12-22 (late, after /breakdown)
+
+Command: /mvp-slice
+Session type: MVP check
+Feature / tasks: MVP FEATURE-004, 005, 007, 008, 015, 014, 016 (all Done)
+Summary: Validated MVP preserved without a new council: the Amendment 3 breakdown did not remove or alter any MVP Feature. R-001 (list shape) stays the top risk, now M7's work, measured by FEATURE-036. The owner set week-03 to about 43h with all eight Features kept ("ok can stay 42", then "43").
+Changed files: .project/state.json, handoff.md, roadmap.md, health.md, session-log.md
+Verification: MVP Feature IDs resolve in tasks.yml; tasks.yml and tasks.md unchanged by this step
+Evidence limitations: none
+Blockers / decisions: none
+Continuity IDs updated: none
+Next: /week-start week 03
+
+## 2026-12-23 00:10
+
+Command: /week-start (week-03)
+Session type: week start
+Feature / tasks: committed FEATURE-032, 033, 035 (lane A), FEATURE-031, 034, 036 (lane B), FEATURE-038, 011 (lane C)
+Summary: Weekly branch week-03-method-v4 created from main at 71606e5. Sprint goal M7 (method v4). The owner set the load at about 43h with no cut and asked for parallel work: three lanes under D-011, WIP 3. Only FEATURE-036 may carry, if the Claude plan is not renewed (D-033).
+Changed files: .project/week-plan.md, state.json, handoff.md, session-log.md
+Verification: week-plan lint (Ready Features, dependency order, no Task commitments); no code changed
+Evidence limitations: none
+Blockers / decisions: none
+Continuity IDs updated: none
+Next: /feature-orchestrator
+
+## 2026-12-23 00:30
+
+Command: /feature-orchestrator (week-03, three lanes)
+Session type: feature delivery (D-011 lanes A, B, C)
+Feature / tasks: FEATURE-032 (lane A), FEATURE-031 (lane B), FEATURE-038 (lane C) started
+Summary: GitNexus re-indexed at 71606e5 (--index-only, up to date). Worktrees D:/pre-kompl-wt/FEATURE-032, -031, -038 on their feature branches off week-03-method-v4 at 71606e5, with the uncommitted records copied in and npm ci run. Records created; the three Features and EPIC-008 In Progress. Research local-only for all three (method-v4-plan.md is the engineering source). Three planner runs launched in parallel at effort high.
+Changed files: .project/tasks.yml, tasks.md, state.json, session-log.md; worktree records .project/features/FEATURE-031.md, 032.md, 038.md
+Verification: backlog lint PASS after the status change
+Evidence limitations: none yet
+Blockers / decisions: none
+Continuity IDs updated: none
+Next: builders after the plans
+
+## 2026-12-23 00:20
+
+Command: /feature-close (feature_close FEATURE-038)
+Session type: feature_close (lane C, D-011)
+Feature / tasks: FEATURE-038 (TASK-096, TASK-097) closed
+Summary: Planner run 01 Ready, builder run 02 Complete: a user's undo of an agent or run change now protects what it restored (D-036), an agent merge or retire of a user-renamed subject is refused, upkeep calls the protection before each retirement, and replacing the list after a re-proposal keeps user changes and their topic groups, with a named refusal `replacement_breaks_rules` instead of a raw error. AC-001 to AC-004 passed by smoke on copies with topic groups. First squash of the week: it also carries the /breakdown, /mvp-slice and /week-start records and .project/method-v4-plan.md.
+Changed files: src/subject-corrections.ts, subject-reproposal.ts, subject-trial.ts, subject-upkeep.ts, docs/decisions/subject-design.md, project records
+Verification: npm run typecheck exit 0 on the feature branch; squash content check passed
+Evidence limitations: reviewer and detect_changes at week close (D-011); trial-tags refusal path and the rare move case not smoked
+Blockers / decisions: none
+Continuity IDs updated: FU-053, FU-054 (closed), FU-055, FU-043 (updated), FU-058 (new)
+Next: lanes A and B keep building; lane C waits for FEATURE-032 and 033 before FEATURE-011
+
+## 2026-12-23 00:27
+
+Command: /feature-close (feature_close FEATURE-031)
+Session type: feature_close (lane B, D-011)
+Feature / tasks: FEATURE-031 (TASK-077 to TASK-080) closed
+Summary: Planner run 01 Ready, builder run 02 Complete: the harness gives a fair score beside the unchanged strict one, shape classes, B-cubed F and split VI, a pass line without unsure_2x, answer key v2, a stability report across runs, wall time, phases, tokens and cost from transcripts, and harness/run-agent.sh (one folder per run, keys empty; dry runs only). All 12 rerun2 strict figures unchanged; fair, stability and time figures equal the plan's pinned values. Weekly tip merged into the feature branch first (plan file kept).
+Changed files: harness/score.ts, known-answer.ts, test-catalog.ts, run-agent.sh (new), harness/README.md, project records; v2 keys in git-ignored test-fixtures
+Verification: npm run typecheck exit 0 after the weekly merge; squash content check passed
+Evidence limitations: no live launcher run (paid, FEATURE-036); harness lines 520 against the plan's 360 (reviewer); reviewer and detect_changes at week close
+Blockers / decisions: none
+Continuity IDs updated: FU-026, FU-048 (closed), FU-049 (updated)
+Next: lane A merges the weekly tip into FEATURE-032 and runs a builder-repair; lane B waits for FEATURE-032 before FEATURE-034
+
+## 2026-12-23 00:38
+
+Command: /feature-close (feature_close FEATURE-032)
+Session type: feature_close (lane A, D-011)
+Feature / tasks: FEATURE-032 (TASK-081 to TASK-084) closed
+Summary: Planner run 01 Ready, builder run 02 Complete (S1 to S6), weekly tip merged into the feature branch, repair run 03 Complete (the no-trial set wrapped in FEATURE-038's named refusal; S2, S3, S4c and a forced refusal re-proved; two wording fixes). Code computes the floor, keep floor, band and split-review size; `subjects consolidate` retires subjects below the floor and opens one split review; the digest waits for the round; the list can be set without the trial. MT-010 added (wording).
+Changed files: src/subject-size.ts, src/subject-shape.ts (new), subject-digest, trial, list, cli, corrections, upkeep, tagging; project records
+Verification: npm run typecheck exit 0 after the repair; squash content check passed
+Evidence limitations: setListTrial fix not smokeable; reviewer and detect_changes at week close; 614 product lines against the plan's 450
+Blockers / decisions: none
+Continuity IDs updated: FU-040 (updated), FU-059 (new), MT-010
+Next: lanes A FEATURE-033, B FEATURE-034, C FEATURE-035 (moved from lane A so three lanes run); FEATURE-011 after FEATURE-033
+
+## 2026-12-23 00:56
+
+Command: /feature-close (feature_close FEATURE-034)
+Session type: feature_close (lane B, D-011)
+Feature / tasks: FEATURE-034 (TASK-088, TASK-089) closed
+Summary: Planner run 01 Ready, builder run 02 Complete (S1, S1b, S2, S3, S4). `subjects titles` prints one line per save (394 lines, about 8.6k tokens on a copy of the owner's catalog) and records that it was read; the digest says whether it was; `propose` warns `mutual_not_for` on both store paths.
+Changed files: src/subject-sample.ts, subject-list.ts, subject-digest.ts, cli.ts; project records
+Verification: npx tsc --noEmit exit 0; squash content check passed
+Evidence limitations: re-proposal path warning read, not run; reviewer and detect_changes at week close
+Blockers / decisions: none
+Continuity IDs updated: none new
+Next: lanes A FEATURE-033 and C FEATURE-035 building; lane B waits for FEATURE-036 (after 033, 011)
+
+## 2026-12-23 01:09
+
+Command: /feature-close (feature_close FEATURE-033)
+Session type: feature_close (lane A, D-011)
+Feature / tasks: FEATURE-033 (TASK-085 to TASK-087) closed
+Summary: Planner run 01 Ready, builder run 02 Complete (S1 to S6), repair run 03 Complete (the name rule refused real names such as "General relativity"; now only names made of catch-all or weak words, or ending in a catch-all word, are refused). Catch-all names refused for agent and run requests; a missing or weak quote is refused once, then stored unsure `quote_failed`; placeholder wishes refused once, then dropped; dead pages no longer make a tag unsure. Weekly tip merged into the feature branch; S1c re-run on the merged code.
+Changed files: src/subject-tagging.ts, subject-checks.ts, subject-list.ts, subject-corrections.ts, subject-trial.ts; docs/decisions/subject-design.md; harness/test-catalog.ts (comment); project records
+Verification: npx tsc --noEmit exit 0 after the merge; squash content check passed
+Evidence limitations: trial's dead-page change type-checked only; reviewer and detect_changes at week close
+Blockers / decisions: none
+Continuity IDs updated: FU-060 (recorded at planning), FU-061 new
+Next: lane A FEATURE-011 (moved from lane C3: its dependencies are Done); lane C FEATURE-035 building; FEATURE-036 last
+
+## 2026-12-23 01:13
+
+Command: /feature-orchestrator (paused)
+Session type: checkpoint (owner: "stop after builder 035 done")
+Feature / tasks: FEATURE-035 (TASK-090 to TASK-092) built, not closed
+Summary: Builder run 02 Complete in one run: upkeep uses the keep floor and the split review, a run counts once per sync, the re-proposal flag follows the band (two judged syncs) and doubling, --max-share and --max-near-empty removed, sample --redraw under a raised flag or open re-proposal keeps old samples, the re-tag offer names re-proposal and split subjects, skill upkeep section written. Checkpoint commit 61215b1 on the feature branch.
+Verification: npx tsc --noEmit exit 0 (pre-merge); S1 to S7 passed on copies
+Evidence limitations: real-ingest growth not run (pure call); old-shape meta read in code only; merged-tip check due at close; 298 product lines against 180 to 240
+Blockers / decisions: none; paused by the owner
+Continuity IDs updated: FU-062 new
+Next: close FEATURE-035, then FEATURE-011, then FEATURE-036 (paid runs after the renewal)
+
+## 2026-12-23 11:22
+
+Command: /feature-close (feature_close FEATURE-035), after the owner's "ok go on"
+Session type: feature_close (lane C, D-011)
+Feature / tasks: FEATURE-035 (TASK-090 to TASK-092) closed
+Summary: Weekly tip 394c753 merged into the feature branch keeping its plan; type-check exit 0; S1 re-run on the merged code (same-sync call, run 2 retires both small subjects, user undo) and the S5 end-state offer re-read; removed flags still unknown. AC-001 to AC-004 passed; AC-005 manual (MT-011).
+Changed files: src/subject-digest.ts, subject-upkeep.ts, subject-tagging.ts, subject-sample.ts, subject-import.ts, subject-trial.ts, cli.ts; skills/pre-kompl-search/SKILL.md (upkeep section); docs/decisions/subject-design.md; project records
+Verification: npx tsc --noEmit exit 0 after the merge; squash content check passed
+Evidence limitations: real-ingest growth not run; old-shape meta read in code only; reviewer and detect_changes at week close; 298 product lines against 240
+Blockers / decisions: none
+Continuity IDs updated: FU-055 narrowed, FU-042 item 2 done, FU-062, MT-011
+Next: FEATURE-011 (lane A), then FEATURE-036 (paid runs after the renewal)
+
+## 2026-12-23 12:14
+
+Command: /feature-close (feature_close FEATURE-011)
+Session type: feature_close (lane A, D-011)
+Feature / tasks: FEATURE-011 (TASK-027, TASK-028) closed
+Summary: Planner run 01 Ready; builder run 02 Partial by time (TASK-027 Complete: skill rewritten for v4 with "Rules with numbers", corrections, subject search, after an import, upkeep; every example run, all rule ids matched); builder run 03 Complete (TASK-028: README rewritten from the reviewed draft with E1 to E19, docs/subjects.md new, AGENTS.md complete; every command run or marked not run). No public figures: the README's results section is a placeholder for FEATURE-036 and the owner. Documents only.
+Changed files: skills/pre-kompl-search/SKILL.md, subject-run.md; README.md; docs/subjects.md (new); AGENTS.md; harness/README.md; docs/decisions/kind-rule-order.md; project records
+Verification: npx tsc --noEmit exit 0; code diff empty; squash content check passed
+Evidence limitations: global install steps not run; AC-002 and AC-004 wait for the owner (MT-012, MT-013); reviewer at week close
+Blockers / decisions: none
+Continuity IDs updated: FU-020, FU-023, FU-033, FU-037, FU-041, FU-060 closed; FU-021 updated; FU-063 new; MT-012, MT-013
+Next: FEATURE-036 (paid runs wait for the Claude plan renewal, D-033), then /week-close
+
+## 2026-12-23 12:48
+
+Command: /feature-orchestrator (FEATURE-036 plan and Run A)
+Session type: feature delivery, paused at an exception gate (paid runs, D-033)
+Feature / tasks: FEATURE-036 TASK-093 part 1 done; TASK-093 part 2, TASK-094, TASK-095 waiting
+Summary: Planner run 01 Ready (four builder runs; B to D gated). Builder run 02 (Run A, 0 tokens): the 12 rerun2 runs re-scored with the fair scorer equal FEATURE-031's figures run by run; stability equal; before row per group against the 1.3 targets recorded; 4 launcher dry runs with no model call. Checkpoint commit on the feature branch.
+Verification: npx tsc --noEmit exit 0; seeds byte-equal after scoring
+Blockers / decisions: the owner confirms the Claude plan renewal before stage 1 and stage 2 (D-033)
+Next: on the owner's yes, Runs B to D; then /week-close
+
+## 2026-12-23 16:28
+
+Command: /feature-orchestrator (FEATURE-036 Run B)
+Session type: feature delivery (paid, D-037)
+Feature / tasks: FEATURE-036 TASK-093 Complete (before row and stage 1)
+Summary: 12 stage-1 consolidation replays in two waves of 6, all clean (no timeout, no rate-limit error, no failed run); $7.74 of $192. Fair and strict right met in all 4 groups; 0 below the floor, 0 catch-all names, 0 placeholder wishes; count in band in 11 of 12; ARI missed in dev-opus (0.79); unsure and dead-page unsure missed in 3 groups, all in runs that did not re-tag (stage 2 is the real test). Checkpoint 4514910.
+Blockers / decisions: the transcripts show the seven-day usage window at 97-98% until 2026-12-24 06:00 local; stage 2 is about 3 times stage 1. Owner decides when Run C starts.
+Next: Run C (stage 2), Run D, /week-close
+
+## 2026-12-23 17:20
+
+Command: /feature-orchestrator (FEATURE-036 Run C)
+Session type: feature delivery (paid, D-037)
+Feature / tasks: FEATURE-036 TASK-094 Complete (stage 2)
+Summary: 12 full runs in two waves of 6, all clean (usage window 0.99 allowed_warning, nothing rejected, no overage); stage 2 $22.39, total $30.13 of $192. Met in every group: fair right, strict right, unsure 0, dead-page unsure 0, fit-nothing caught, 0 below the floor / catch-all / placeholder, count in band 12 of 12, ARI 0.89 to 0.95, wall per 100 saves. Missed: fair wrong in nondev-sonnet (one run at 12); tokens per 100 saves for both Sonnet groups. Trial used in 0 of 12. Checkpoint cb3988d.
+Continuity IDs updated: FU-064 new (a quote of the whole address passes the weak-quote check)
+Next: Run D (results, no model call), then the owner reads the medoid lists and OKs the README figures; /week-close
+
+## 2026-12-24 12:48
+
+Command: /feature-orchestrator (FEATURE-036 Run D, resumed)
+Session type: feature delivery (0 tokens of paid runs)
+Summary: Run D stopped on 2026-12-23 when the account's weekly usage limit was hit (HTTP 429, before any write). Resumed after the 06:00 reset on the owner's "go on where its left".
+Next: Run D results, then the owner's medoid reading (AC-003) and README OK (AC-004); /week-close
+
+## 2026-12-24 13:14
+
+Command: /feature-close (feature_close FEATURE-036)
+Session type: feature_close (lane B, D-011)
+Feature / tasks: FEATURE-036 (TASK-093 to TASK-095) closed; every committed week-03 Feature is Done
+Summary: Runs A to D: before row equal to FEATURE-031; stage 1 and stage 2 (24 paid runs, all clean, $30.13 of $192); stage 2 met every 1.3 target in every group except fair wrong in nondev-sonnet (one run) and tokens per 100 saves for both Sonnet groups. Owner read the medoid lists (no problem; Sonnet's names broader, closer to how people name things) and decided the README holds no measured results (D-038): the seam is replaced by a no-figure section and the runs become a separate article (FU-066).
+Changed files: README.md (results seam); project records
+Verification: npx tsc --noEmit exit 0; squash content check passed
+Evidence limitations: 3 runs per group; reviewer and detect_changes at week close
+Blockers / decisions: D-038
+Continuity IDs updated: FU-044, 045, 050, 051, 059, 061, 062, 063 evidence; FU-064, FU-065, FU-066 new; D-037, D-038
+Next: /week-close for week-03
+
+## 2026-12-24 17:28
+
+Command: /feature-close (feature_close FEATURE-039)
+Session type: feature_close (added at the week-03 close, D-039)
+Feature / tasks: FEATURE-039 (TASK-098 to TASK-102) closed
+Summary: the week-03 review notes are fixed (replaceList kept group, trial leaves out every build sample, thin-save wish, strike age, titles header, replay phase times); short wishes stay on their save as a tag word (D-039); the docs match the code; the scorer reads cumulative modelUsage (QUIRK-005); `tag --json` lists only flagged saves; the skill asks for write-and-send in one turn and a subject for a topic with floor-many titles inside the band. Re-measure (D-040, 6 Sonnet runs pinned to claude-sonnet-5, $8.70; D-033 total $38.83 of $192): fair wrong met in all 6, nondev tokens met, dev tokens missed (2,152,051 per 100 saves; AC-005 failed in part, reported, FU-065).
+Changed files: src/subject-checks.ts, subject-reproposal.ts, subject-sample.ts, subject-tagging.ts, subject-trial.ts, subject-upkeep.ts; harness/score.ts, run-agent.sh; skills SKILL.md, subject-run.md; docs/subjects.md, docs/decisions/subject-design.md; project records
+Verification: npx tsc --noEmit exit 0; squash content check passed; reviewer run 04 pass with findings
+Evidence limitations: Opus not re-measured; 3 runs per Sonnet group
+Blockers / decisions: D-039, D-040; AC-005 dev-sonnet miss needs the owner's acceptance at the week close
+Continuity IDs updated: FU-065 evidence, FU-067 new, LL-003, QUIRK-005
+Next: /week-close for week-03 (resume)
+
+## 2026-12-24 18:29
+
+Command: /week-close (week-03)
+Session type: week_close
+Feature / tasks: FEATURE-038, 031, 032, 034, 033, 035, 011, 036 and FEATURE-039 (added at this close, D-039), all Done
+Summary: three week reviewers (pass with findings) and the auditor (Ready with accepted risks); the owner asked for the review notes and the two measured misses to be fixed first, which became FEATURE-039 (closed 3a2d1e3, 6 Sonnet re-runs pinned to claude-sonnet-5, $8.70, D-040); she accepted the developer-catalog token miss and approved the merge (D-041). Squash-merged into main locally; not pushed
+Changed files: week-03 code, skill, docs and harness (see week-close.md); project records
+Verification: npx tsc --noEmit exit 0 at 3a2d1e3; squash matches the weekly branch; auditor detect_changes main..afaaca8
+Evidence limitations: Opus not re-measured after FEATURE-039's skill lines; manual checks carried
+Blockers / decisions: D-039, D-040, D-041
+Continuity IDs updated: FU-044, FU-045 closed; FU-065 evidence; FU-067 new; LL-003; QUIRK-005; MT-011 amended; MT-014, MT-015 new
+Next: /week-start

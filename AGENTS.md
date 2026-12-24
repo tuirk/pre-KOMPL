@@ -49,7 +49,7 @@ npm run typecheck
 # Run the CLI directly
 npx tsx --no-warnings src/cli.ts <subcommand>
 
-# Subcommands: ingest, status, errors, partials, reclassify, kinds, subjects gather/sample/summaries/propose/list/new-words/trial/trial-tags/single-run/set/queue/tag/undo-batch/review/change/log/undo/counts/digest/wishes/add-wished/upkeep (queue and tag take --retag), search, rebuild-fts, sql
+# Subcommands: ingest, status, errors, partials, reclassify, kinds, subjects gather/sample/summaries/titles/propose/list/new-words/trial/trial-tags/single-run/set/queue/tag/undo-batch/review/change/log/undo/counts/digest/consolidate/wishes/add-wished/upkeep (queue and tag take --retag), search, rebuild-fts, sql, install-skill
 # search flags: --source, --kind, --folder, --creator, --topic, --status, --partial, --subject, --limit, --json
 # sql: read-only SELECT/WITH; --json for row objects; --limit appends LIMIT when query has none
 # See README.md for examples.
@@ -76,14 +76,19 @@ src/
   authorities.ts      # creator/subject authority records
   authority-lookup.ts # find-or-create an authority by URL handle
   reclassify.ts       # re-apply pure-logic rules to existing rows
+  kinds.ts            # `kinds`: the 21 kind values with their scope notes, and the old names `--kind` still expands
+  kind-rules.ts       # kind rules for web saves: file type, known site, page label, address shape (fixed order)
+  skill-install.ts    # `install-skill`: copy skills/pre-kompl-search into ~/.agents/skills and ~/.claude/skills
   subject-gather.ts   # `subjects gather`: topic groups by spelling rules + clue counts (read-only)
-  subject-sample.ts   # `subjects sample` / `summaries`: the stored build sample and the agent's summaries
+  subject-sample.ts   # `subjects sample` / `summaries` / `titles`: the stored build sample, the agent's summaries, the whole-catalog title view
   subject-list.ts     # `subjects propose` / `list`: list rules (checkListRules), proposed list storage, the trial's fix round
   subject-checks.ts   # pure tag checks: quote in the save's own text, thin-evidence rule (shared with bulk tagging)
   subject-trial.ts    # `subjects trial` / `trial-tags` / `single-run` / `set`: the two-run trial, its figures and setting the list
   subject-tagging.ts  # `subjects queue` / `tag` / `undo-batch` / `review`: tagging the whole catalog in batches once the list is set; the re-tag offer and retries (`--retag`)
   subject-corrections.ts # `subjects change` / `log` / `undo`: corrections to the set list, the change log, newest-first undo
   subject-digest.ts   # `subjects counts` / `digest`: whole-catalog counts, the re-proposal flag, the run digest
+  subject-size.ts     # the one size policy from the catalog's size: floor, keep floor, band, split-review size (no flag sets them)
+  subject-shape.ts    # `subjects consolidate`: the round after the first tagging, retiring subjects below the floor and the split review
   subject-upkeep.ts   # `subjects wishes` / `add-wished` / `upkeep`: subjects from no-fit wishes, the upkeep run, retiring subjects empty at two runs
   subject-reproposal.ts # a new proposal on a set list: the staged list, its fix round, and replacing the set list at `subjects set`
   subject-import.ts   # after each ingest with a set list: spelling joins of new topic words, the review list (`subjects new-words`), the queue count

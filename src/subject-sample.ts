@@ -10,6 +10,8 @@ import { readFileSync } from "node:fs";
 import type { DB } from "./db.js";
 import { openDb } from "./db.js";
 import { loadConfig } from "./config.js";
+import { reproposalFlag } from "./subject-digest.js";
+import { openReproposal } from "./subject-reproposal.js";
 
 // D-005: the build sample holds 50 saves. A setting: `--size`, passed by the agent
 // on the user's behalf.
@@ -246,10 +248,14 @@ export function cmdSubjectsSample(opts: { size?: string; redraw?: boolean; json?
       if (size !== undefined && size !== stored) {
         refusal = `A build sample of ${stored} saves already exists; \`--redraw\` replaces it.`;
       }
-    } else if (existing && subjectCount > 0) {
+    } else if (existing && subjectCount > 0 && !(reproposalFlag(db).set || openReproposal(db) !== null)) {
       // The method writes summaries before any list (method v3 step 2); a new sample
       // under an existing list would leave the list built on saves no longer recorded.
-      refusal = `A subject list exists (${subjectCount} subjects), so the build sample can't be redrawn.`;
+      // FEATURE-035: a requested new list is built afresh, so the one redraw that starts
+      // it is allowed, and it keeps the old sample the set list was built on.
+      refusal =
+        `A subject list exists (${subjectCount} subjects) and no new list is requested, so the build sample can't be redrawn; ` +
+        "a redraw starts the new list the re-proposal flag asks for.";
     }
     if (refusal === null) {
       let current = existing;
@@ -258,19 +264,29 @@ export function cmdSubjectsSample(opts: { size?: string; redraw?: boolean; json?
         const candidates = loadCandidates(db);
         const ids = drawSample(candidates, folderPaths(db), want);
         const created = { id: `smp_${randomUUID().slice(0, 12)}`, created_at: Date.now() };
+        // Before any list, a redraw replaces the sample as it always did; under a list
+        // every earlier sample stays (readers take the newest).
+        const keepOld = existing !== undefined && subjectCount > 0;
         let dropped = 0;
         db.transaction(() => {
-          for (const old of db.prepare("SELECT id FROM samples WHERE purpose = 'build'").all() as Array<{ id: string }>) {
-            dropped += summaryCounts(db, old.id).summaries_in;
-            // Children first: foreign keys are on.
-            db.prepare("DELETE FROM sample_saves WHERE sample_id = ?").run(old.id);
-            db.prepare("DELETE FROM samples WHERE id = ?").run(old.id);
+          if (!keepOld) {
+            for (const old of db.prepare("SELECT id FROM samples WHERE purpose = 'build'").all() as Array<{ id: string }>) {
+              dropped += summaryCounts(db, old.id).summaries_in;
+              // Children first: foreign keys are on.
+              db.prepare("DELETE FROM sample_saves WHERE sample_id = ?").run(old.id);
+              db.prepare("DELETE FROM samples WHERE id = ?").run(old.id);
+            }
           }
           db.prepare("INSERT INTO samples (id, purpose, created_at) VALUES (?, 'build', ?)").run(created.id, created.created_at);
           const ins = db.prepare("INSERT INTO sample_saves (sample_id, instance_id, position, summary) VALUES (?, ?, ?, NULL)");
           ids.forEach((id, i) => ins.run(created.id, id, i + 1));
         })();
-        if (existing) note(`Replaced build sample ${existing.id}; its ${dropped} summaries went with it.`);
+        if (keepOld) {
+          note(
+            `Drew build sample ${created.id} for the new list; the earlier sample ${existing!.id} and its ${summaryCounts(db, existing!.id).summaries_in} summaries are kept. ` +
+              "Write a summary for each new save with `pre-kompl subjects summaries`; the new list is built on this sample."
+          );
+        } else if (existing) note(`Replaced build sample ${existing.id}; its ${dropped} summaries went with it.`);
         if (candidates.length < want) {
           note(`Only ${candidates.length} saves have no GitHub topics, so the sample holds all of them (asked for ${want}).`);
         }
@@ -379,4 +395,85 @@ export function cmdSubjectsSummaries(file: string, opts: { json?: boolean } = {}
   }
   console.log(`Stored ${result.stored} summaries. ${result.summaries_in} of ${result.size} build-sample saves now have a summary.`);
   if (result.missing.length) console.log(`Still missing (${result.missing.length}): ${result.missing.join(", ")}`);
+}
+
+// D-031: before proposing, the agent reads every save's title, site and folder once,
+// not just the 50-save sample, so a list is built on the whole catalog. About 13 tokens
+// a line, so the cap holds the view near 32k tokens; no catalog is that large today.
+export const DEFAULT_TITLES_LIMIT = 2500;
+// Read by the digest (FEATURE-036 reports whether the view was used). A read changes
+// no subject data, so it lives in `meta` like the digest, not in the change log.
+export const TITLES_VIEWED_KEY = "subject_titles_viewed_at";
+
+// `pre-kompl subjects titles [--limit <n>] [--json]`: catalog rows only, no network.
+export function cmdSubjectsTitles(opts: { limit?: string; json?: boolean } = {}): void {
+  let limit = DEFAULT_TITLES_LIMIT;
+  if (opts.limit !== undefined) {
+    limit = /^\d+$/.test(opts.limit.trim()) ? Number(opts.limit.trim()) : NaN;
+    if (!Number.isSafeInteger(limit) || limit < 1) {
+      console.error(`--limit must be a whole number of 1 or more (got "${opts.limit}").`);
+      process.exit(1);
+    }
+  }
+  type Line = { id: string; title: string; site: string; folder: string; topics: boolean; path: string; key: string };
+  const lines: Line[] = [];
+  const db = openDb(loadConfig().dbPath);
+  try {
+    // Every ingest status counts, as in the build sample: a partial save still has a title.
+    const rows = db
+      .prepare("SELECT id, source, kind, title, description, url_canonical, source_payload_json, ingest_status, partial_reason FROM instances")
+      .all() as CandidateRow[];
+    const paths = folderPaths(db);
+    for (const r of rows) {
+      // One line per save: `|` is the column mark, so a title can't hold one.
+      let title = (r.title ?? "").replace(/\s+/g, " ").replace(/\|/g, "/").trim() || "(no title)";
+      const chars = [...title];
+      if (chars.length > 80) title = chars.slice(0, 79).join("") + "…";
+      let site = "";
+      try {
+        site = new URL(r.url_canonical).hostname.replace(/^www\./, "");
+      } catch {
+        // An address that doesn't parse still gets its line, with no site.
+      }
+      const path = mainFolder(paths.get(r.id));
+      const folder = path ? path.split("|").at(-1)!.trim() : "";
+      lines.push({ id: r.id, title, site, folder, topics: hasTopics(r), path, key: title.toLowerCase() });
+    }
+    // Folder order puts related saves side by side; no-folder saves go last; the id
+    // makes the order stable between runs.
+    const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    lines.sort((a, b) => (a.path === "" ? 1 : 0) - (b.path === "" ? 1 : 0) || cmp(a.path, b.path) || cmp(a.key, b.key) || cmp(a.id, b.id));
+    db.transaction(() => {
+      db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(TITLES_VIEWED_KEY, new Date().toISOString());
+    })();
+  } finally {
+    db.close();
+  }
+
+  const shown = lines.slice(0, limit);
+  const byFolder = new Map<string, number>();
+  for (const l of lines.slice(limit)) {
+    const top = l.path.split("|")[0].trim() || "(no folder)";
+    byFolder.set(top, (byFolder.get(top) ?? 0) + 1);
+  }
+  const leftOut = [...byFolder].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([folder, saves]) => ({ folder, saves }));
+  const leftOutCount = lines.length - shown.length;
+
+  if (opts.json) {
+    console.log(JSON.stringify({
+      saves: lines.length,
+      shown: shown.length,
+      limit,
+      left_out: { saves: leftOutCount, by_folder: leftOut },
+      lines: shown.map((l) => ({ id: l.id, title: l.title, site: l.site, folder: l.folder, topics: l.topics })),
+    }, null, 2));
+    return;
+  }
+  console.log(`${lines.length} saves, in folder order (id without inst_ | title | site | last folder; [topic] = has GitHub topic words):`);
+  for (const l of shown) {
+    console.log(`${l.id.replace(/^inst_/, "")} | ${l.title} | ${l.site} | ${l.folder}${l.topics ? " [topic]" : ""}`);
+  }
+  if (leftOutCount > 0) {
+    console.log(`${leftOutCount} saves left out by --limit ${limit}: ${leftOut.map((f) => `${f.folder} ${f.saves}`).join(", ")}`);
+  }
 }

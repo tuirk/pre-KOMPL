@@ -1,212 +1,338 @@
 # pre-KOMPL
 
-A personal bookmark catalog, built the way libraries build catalogs and scaled down for you. Your agent builds it, maintains it and searches it for you.
+A local catalog of the links you have saved over the years: browser bookmarks, X (Twitter) bookmarks and links scattered through your notes. Each tool keeps its own pile with its own weak search; pre-KOMPL puts them in one searchable file on your computer. You import your exports once, then ask your AI agent what you saved on a topic, or have it sort your saves into subjects.
 
-pre-KOMPL takes the exports you already have (browser bookmarks, X bookmarks, notes full of links), describes every link with structured metadata, merges the same link saved in different places and indexes it all in one SQLite file on your machine. You ask your agent a question in plain words. Through the included skill it runs several searches, merges what they find, and tells you what you actually saved on the topic and what's worth opening.
+**Status:** version 0.1.0. It runs from a clone of this repository. It is not on npm yet, and the Claude Code plugin has no marketplace entry yet. Developed and tested on Windows; macOS and Linux are not tested yet.
 
-The library-science background behind the design is summarised in [Built on library science](#built-on-library-science).
+## What it does
 
-## Why
+- **Imports** browser bookmark files, X/Twitter bookmark exports in JSON, and any text file that contains web addresses. One folder, one command.
+- **Searches** everything you saved by words in the title, description, folder names, author, address and GitHub topics, with filters to narrow the results.
+- **Names the format** of every save (its *kind*): video, repository, paper, blog post, docs and 16 more.
+- **Builds a subject list with your agent.** Your AI agent reads your saves, proposes subjects and tags every save. pre-KOMPL's own code checks the agent's work: each tag must quote words that really appear in the save's title, description, address or video tags, and every change is logged and can be undone. The check catches invented evidence, not a wrong judgement; see [What the checks cannot tell](#what-the-checks-cannot-tell).
+- **Comes with an agent skill** (`pre-kompl-search`), packaged as a Claude Code plugin and a pi package, so your agent knows how to use all of this.
 
-Saves end up in silos. Browser bookmarks sit in folder trees that decay as they grow. X bookmarks live in another tool, starred repos and YouTube videos in their own apps, and links are scattered across notes files. Each silo has its own weak search, and none of them know about the others.
+Your catalog is one SQLite file on your own computer. pre-KOMPL never calls an AI model itself, and nothing you import is silently dropped.
 
-The questions you actually ask cross all of them. "What do I have on agent memory?" needs repos, talks and articles together. "That talk I saved around the same time as the nanoGPT repo" needs dates across sources. pre-KOMPL doesn't ask you to re-file anything. It catalogs what's already there, flags dead links and failed fetches instead of dropping them, and gives one ranked answer across every source.
-
-## Use it through your agent
-
-The skill in [`skills/pre-kompl-search/`](./skills/pre-kompl-search/SKILL.md) is what makes pre-KOMPL useful day to day. One question to the agent becomes a small search session:
-
-- it turns your question into keyword searches, because a catalog matches words, not sentences
-- it reads the facet counts (source, kind, creator, folder) and narrows or widens from there
-- it relaxes a query that finds nothing, and drops to read-only SQL for dates and exact lookups
-- it merges the hits from every search, removes repeats, and answers with the links grouped and commented
-- it says plainly when metadata is thin: the catalog holds one-line descriptions, not page contents
-
-So "what did I save about showing uncertainty in AI answers?" comes back as the papers, talks, repos and posts you saved on it, with a line on why each one matters, instead of a raw result list.
-
-To install the skill, run `pre-kompl install-skill`; it installs or updates the skill in `~/.agents/skills` and `~/.claude/skills`. Other agents can copy the `skills/pre-kompl-search/` folder into their skills folder. The skill calls the `pre-kompl` command, so run `npm link` once in the repo folder (see [Install](#install)). Agents without skill support can be given `SKILL.md` as plain instructions.
-
-**Claude Code plugin.** The `skills/` folder is also a Claude Code plugin named `pre-kompl`; its skill shows as `pre-kompl:pre-kompl-search`. Load it with `claude --plugin-dir <path to pre-KOMPL>/skills`. The plugin carries only the skill, so the `pre-kompl` command still has to be installed with npm (see [Install](#install)). Use either the plugin or `install-skill`, not both, or Claude Code lists the skill twice.
-
-**pi package.** The repository folder is also a [pi](https://github.com/earendil-works/pi) package: `pi install <path to pre-KOMPL>` adds the skill as `/skill:pre-kompl-search`. It too needs the `pre-kompl` command installed with npm. pi also reads the `~/.agents/skills` copy that `install-skill` makes, and the two clash by name, so use one of them.
-
-## pre-KOMPL and KOMPL
-
-The name says where it sits: before [KOMPL](https://github.com/tuirk/Kompl). pre-KOMPL was originally designed as a cheap layer in front of KOMPL's costly ingest, but it works on its own. Skip this section if you don't use KOMPL.
-
-Together they split the work the way libraries do: the catalog indexes descriptions cheaply, and the repository holds and processes the full text. KOMPL reads every source in full and compiles it into a wiki, which costs time, LLM tokens and scraping credits for each one. pre-KOMPL is for when you don't yet know what you have. Catalog everything for a few API calls, see what's there, and send only what's worth that cost to KOMPL.
-
-## Install
-
-Needs Node.js 22 or newer.
+## Quick start
 
 ```bash
 git clone https://github.com/tuirk/pre-KOMPL.git
 cd pre-KOMPL
 npm install
-npm link        # puts the pre-kompl command on your PATH, for you and your agent
-pre-kompl install-skill   # copies the skill into ~/.agents/skills and ~/.claude/skills
+npm link                       # puts the `pre-kompl` command on your PATH
+pre-kompl ingest ~/my-exports  # a folder holding your bookmark exports
+pre-kompl search "glaze"
+pre-kompl install-skill        # teaches your agent the commands
 ```
 
-`better-sqlite3` ships prebuilt binaries for Windows, macOS and Linux on current Node versions, so common platforms need no compiler. There is no build step; TypeScript runs through `tsx`. Without `npm link`, run the CLI from the repo folder as `npx pre-kompl <command>`.
+Then ask your agent things like "what have I saved about bird migration?" or "build a subject list for my saves".
 
-## Build your catalog
+Without API keys, GitHub and YouTube saves are stored with less detail and hidden from plain search; add `--status all` to see them (see [What the API keys do](#what-the-api-keys-do)). A subject list is built by your agent and uses a lot of tokens; use a strong model (see [What the checks cannot tell](#what-the-checks-cannot-tell)).
+
+## Install
+
+You need [Node.js](https://nodejs.org) 22 or newer and git. There is no build step: the command runs the TypeScript source directly through `tsx`. `better-sqlite3` ships prebuilt binaries for current Node versions, so common platforms need no compiler (checked on Windows only).
+
+1. Clone the repository and install its packages: `git clone`, `cd pre-KOMPL`, `npm install`, as in Quick start.
+2. Put the `pre-kompl` command on your PATH with `npm link` (or `npm install -g .`). Check it with `pre-kompl --version` (prints `0.1.0`) and `pre-kompl --help` (lists every command). Without `npm link`, run commands from inside the repository folder as `npx tsx --no-warnings src/cli.ts <command>` or `npm run cli -- <command>`.
+3. Optional: add API keys. pre-KOMPL works without any key; keys only make imported saves richer. Copy `.env.example` to `.env` in the repository folder and fill in what you have, or set the same variables in your shell.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PRE_KOMPL_HOME` | `~/.pre-kompl` | Folder for the catalog (and a `logs` folder) |
+| `PRE_KOMPL_DB` | `$PRE_KOMPL_HOME/catalog.db` | The catalog file itself |
+| `YOUTUBE_API_KEY` | none | YouTube Data API v3 key: titles, descriptions, channels and tags for YouTube saves |
+| `GITHUB_TOKEN` | none | GitHub token (`gh auth token` gives one): description, topics, languages and owner for GitHub saves |
+| `FIRECRAWL_API_KEY` | none | Firecrawl key: a second try at web pages that blocked the first read |
+| `FIRECRAWL_BUDGET` | `500` | The most Firecrawl credits one import may spend |
+
+## Use it with your agent
+
+The skill `pre-kompl-search` is what makes pre-KOMPL useful day to day. One question to your agent becomes a small search session:
+
+- it turns your question into a few keyword searches, because the catalog matches words, not sentences;
+- it reads the counts by source, kind, creator and folder, and narrows or widens from there;
+- it merges the hits, removes repeats, and answers with the links grouped and a line on why each one fits;
+- it says plainly when the catalog only holds a one-line description, not the page itself.
+
+It also teaches the agent the whole subject run, and the corrections you can ask for. Install it once, and again after updating pre-KOMPL:
 
 ```bash
-# Put your exports in one folder: the browser's bookmarks .html,
-# an X bookmarks .json, any notes files with links. Then:
-pre-kompl ingest ~/bookmark-exports
-pre-kompl status
+pre-kompl install-skill
 ```
 
-Re-running `ingest` on the same folder is cheap: resources already in the catalog are not fetched again. Once a subject list is set, the ingest summary ends with a Subjects block: new spellings of topic words the list holds that joined their subject, topic words waiting for review (`subjects new-words`), and saves waiting to be tagged (`subjects queue`), with how many came from this import. The catalog lives at `~/.pre-kompl/catalog.db`. Set `PRE_KOMPL_DB` to use a different file, or `PRE_KOMPL_HOME` to move the whole folder.
+This copies `skills/pre-kompl-search/` to `~/.claude/skills/pre-kompl-search` and `~/.agents/skills/pre-kompl-search`, replacing only its own folder. Other ways to load the same skill (use **one** of these, not several, or the skill shows twice: `pre-kompl-search` and `pre-kompl:pre-kompl-search`):
 
-Then ask your agent. Or search yourself, see [Search from the command line](#search-from-the-command-line).
+- **Claude Code plugin.** The `skills/` folder is a Claude Code plugin named `pre-kompl`: `claude --plugin-dir /path/to/pre-KOMPL/skills`. A plugin marketplace entry is not set up yet.
+- **pi package.** `pi install /path/to/pre-KOMPL`. pi also reads the `~/.agents/skills` copy that `install-skill` makes, and the two clash by name.
+- **Other agents.** Give the agent `skills/pre-kompl-search/SKILL.md` and `skills/pre-kompl-search/subject-run.md` as instructions.
 
-### What it reads
+The skill carries only instructions; the `pre-kompl` command comes from the install steps above.
 
-`ingest` walks the folder and its subfolders (skipping dotfiles and `node_modules`) and sniffs each file's content, so file names don't matter.
+Things to ask: "what do I have on bird migration?", "find that video about matte glazes", "which of my saves are dead links?", "build a subject list", "rename the subject Birdwatching to Birding", "undo the last tag batch".
 
-| Input | Details |
-| --- | --- |
-| Browser bookmark exports (Netscape HTML) | The "Export bookmarks" file from Chrome, Brave, Edge, Firefox or Safari. Folders are kept. |
-| X/Twitter bookmark JSON | The common shapes produced by bookmark-export browser extensions, bookmarklets and CLI tools. |
-| Notes files | Any text file containing URLs (`.md`, `.txt`, ...): markdown links and bare URLs. |
+## Import your saves
 
-Binary files and text without URLs are skipped and listed in the ingest output. Each URL goes to one of four pipelines: YouTube, GitHub, X/Twitter or general web. GitHub gists are logged as unsupported (`pre-kompl errors`).
+Get your export files first (check the menu names in your own browser version):
 
-### API keys are optional
+- Chrome, Edge, Brave: Bookmarks manager, the ⋮ menu, Export bookmarks.
+- Firefox: Bookmarks, Manage bookmarks, Import and Backup, Export Bookmarks to HTML.
+- Safari: File, Export, Bookmarks.
+- X/Twitter: X has no bookmark export of its own; use a browser extension or tool that saves them as JSON (see below).
+- Notes: any folder of Markdown or text files with links.
 
-Everything works without keys. Keys add metadata:
+Put the files in one folder (subfolders are fine) and run `pre-kompl ingest ~/my-exports`. pre-KOMPL looks inside each file to decide what it is, whatever its name:
 
-| Variable | What it adds | Without it |
-| --- | --- | --- |
-| `YOUTUBE_API_KEY` | Video title, description, channel, tags, duration; channel and playlist pages resolved | Stored as `partial / missing_api_key`, keeping the bookmark's title and URL |
-| `GITHUB_TOKEN` | Repo description, topics (searchable), languages, stars | Stored as `partial / missing_api_key`, keeping the bookmark's title and URL |
-| `FIRECRAWL_API_KEY` | A JS-rendering fallback for web pages that block or fail the direct fetch (1 credit per page) | The page keeps whatever the direct fetch got |
-| `FIRECRAWL_BUDGET` | Cap on Firecrawl credits per ingest run (default 500) | |
+- **Browser bookmark files**: the HTML file that Chrome, Brave, Edge, Firefox and Safari export. Your folders are kept and become searchable; the browser's own top folders ("Bookmarks bar", "Other bookmarks", "Bookmarks Menu" and the like) are dropped. Folders are optional: nothing depends on them.
+- **X/Twitter bookmark exports** in JSON. The reader knows seven common export shapes, from tools such as Twitter Bookmark Exporter, the Siftly bookmarklet, TweetHoarder and x-bookmarks.
+- **Notes files**: any other text file (Markdown, plain text, HTML) is searched for `http` and `https` addresses.
 
-Put them in a `.env` file in the repo folder (`cp .env.example .env`). It is loaded on every run, wherever you run `pre-kompl` from. Exporting them in your shell works too.
+Hidden files and folders and `node_modules` are passed over. Empty files, binary files and text files with no web address are skipped and shown with a ✗ in the scan. A real run on a small test folder with no API keys (trimmed):
 
-Web pages need no key: pre-KOMPL fetches the start of each page directly to read its title and description. X/Twitter never uses an API; tweet text comes from your JSON export. A tweet URL that only appears in a browser bookmark or notes file is stored as `partial / empty_text` with the bookmark's title.
+```text
+Upgraded the catalog structure to v1 (subject structure).
+  ✓ bookmarks.html → browser_bookmarks (8 entries)
+  ✓ reading-list.md → notes (3 entries)
+  ✓ x-bookmarks.json → twitter_json (2 entries)
+...
+Summary
+─────────────────────────────────────────────
+  Items created:    10
+  Instances:        10
+  Authorities:      2
 
-Partial rows are hidden from search by default because their metadata is thin. When a search hides matching partials it says so, for example `→ 3 partial matches hidden — use --status all to include them.` `pre-kompl partials` lists them grouped by reason. Adding a key later doesn't upgrade existing rows; see [Re-ingest or reclassify](#re-ingest-or-reclassify).
-
-### Folders are optional
-
-Browser folders, if you have them, are kept as one more search signal. Notes files and X exports have no folders, and nothing depends on them. The browser's own root containers ("Bookmarks bar", "Other bookmarks", "Bookmarks Menu", "Favorites bar" and so on) are dropped: a bookmark under Bookmarks bar → Research is stored as `Research`, and one sitting directly in the bar has no folder. Nested folders are joined with `|`, as in `Research|Agents`.
-
-## Built on library science
-
-Libraries have spent 150 years on the problems a pile of bookmarks has. pre-KOMPL borrows the patterns that still work at the scale of one person's saves:
-
-| Problem | Library answer | In pre-KOMPL |
-| --- | --- | --- |
-| The same resource saved twice, in different places | Work / Instance / Item (FRBR, [BIBFRAME](https://www.loc.gov/bibframe/)) | Each save is an Item. The resource it points at is an Instance, so saves of the same video, repo or tweet collapse onto one Instance through its canonical ID. Works sit above Instances. |
-| Organising things on several axes at once | Faceted, post-coordinate classification (Ranganathan) | Kind, source, creator, folder, date and status are stored separately and combined at search time, instead of filing each save in one tree |
-| One creator, many names | Authority control (Cutter) | Each creator gets one authority record per platform, holding the display name and the handle as a variant. Both are indexed, so `David Bombal` and `@davidbombal` reach the same saves |
-| Links rot and move | Access points (MARC 856) | Each save keeps the URL exactly as saved, for opening, and a canonical URL, for matching. Dead links are flagged, never dropped |
-| "Find that one thing" versus "what do I have on X" | Known-item versus subject search (Tagliacozzo & Kochen, 1970) | BM25 full-text search for known items. Facet counts and query relaxation for subject searches, in the discovery-layer pattern: one search box, refine afterwards |
-
-Some library patterns don't scale down, and pre-KOMPL leaves them out on purpose. Grouping several Instances under one Work (the talk and the repo of the same project) isn't built, because personal saves rarely hold one creation in several forms. Controlled subject headings would need hand curation; folder names and full-text search cover that ground. Full page text and embeddings belong in a content store like KOMPL, not in a catalog.
-
-**Further reading:** C. A. Cutter, *Rules for a Dictionary Catalog* (1876); S. R. Ranganathan, *Colon Classification* (1933); IFLA, *Functional Requirements for Bibliographic Records* (1998); Library of Congress, *BIBFRAME 2.0*; R. Tagliacozzo & M. Kochen, "Information-seeking behavior of catalog users" (1970); S. Robertson & S. Walker, "Some simple effective approximations to the 2-Poisson model for probabilistic weighted retrieval" (1994, the BM25 paper); E. Svenonius, *The Intellectual Foundation of Information Organization* (2000).
-
-## Search from the command line
-
-This is the same search the skill uses. It's handy for quick lookups and for scripts.
-
-```bash
-pre-kompl search "agent memory"
-pre-kompl search "rag" --source github
-pre-kompl search "" --folder "Research"
-pre-kompl search "memory" --creator vectorize
-pre-kompl search "" --topic ai-memory --source github
-pre-kompl search "trading" --kind video --limit 50
-pre-kompl search "" --partial dead_link --status all
-pre-kompl search "" --subject "Agent frameworks" --status all
-pre-kompl search "agents" --json
+  Status:
+    ok:             2
+    partial:        8
+    error:          2
 ```
 
-Search is one BM25-ranked full-text query across title, description, folder names, creator, URL and GitHub topics. Every word must match, so use keywords rather than sentences. Words are prefix-matched (`agent` also finds `agents` and `agentmemory`), English words are stemmed, and common stopwords are dropped. Punctuation counts as a word break, so `iana.org` searches for `iana` and `org`, and single characters are ignored. If nothing matches, the query is relaxed by dropping the last word, then by OR-ing the words. Once the subject list is set, a search also matches subject names: a save with a subject through one of its GitHub topic words or a sure agent tag is found by that subject's name.
+On the very first import pre-KOMPL also prints `Upgraded the catalog structure to v1`; that is normal for a new catalog. *Items* are your save events, *instances* are the distinct links they point to (a link saved three times is one instance), and *authorities* are the creators found (channels, GitHub owners, X accounts, page authors).
 
-| Flag | Meaning |
+Every entry ends up in one of three states:
+
+- **ok**: stored with full details.
+- **partial**: stored with less than full details, always with a reason; `pre-kompl partials` groups them. `missing_api_key` (a YouTube or GitHub save imported without the key: it keeps your bookmark's title and its address), `paywalled` (nytimes.com, ft.com, wsj.com, bloomberg.com, wired.com, newyorker.com, economist.com and stratechery.com are never fetched), `blocked`, `failed`, `no_og_tags`, `not_html`, `brand_default_title` (the page could not be read well), `dead_link` (the page is gone: its title says not found, or, with Firecrawl, the site answered with an HTTP error; without Firecrawl such a page is `blocked`) and `empty_text` (a tweet seen only as a bookmark or a notes link, with no X export holding its text).
+- **error**: something that could not become a save at all, such as a GitHub gist or a `mailto:` link. `pre-kompl errors` lists each one with its file and the raw input.
+
+So nothing is dropped without a trace. You can run `ingest` again on a newer export: a link you already have is not stored or fetched again; only new links are read (notes files are the exception for save events, see [Limits](#limits-and-known-issues)).
+
+## Search
+
+```text
+$ pre-kompl search "glaze"
+
+1 results for "glaze"
+
+TWITTER (1)
+  Thread: why my celadon glaze crawls, and how thinning the coat fixed it
+    folder: —
+    https://x.com/potter/status/1111111111111111111
+
+  → 3 partial matches hidden — use --status all to include them.
+
+Refine with:
+  --creator:
+    potter (1)
+```
+
+- It looks in the title, description, folder names, creator, the address, GitHub topics and the names of your subjects.
+- Each word matches as a prefix (`bird` finds `birds` and `birding`), with English stemming. Small words such as "the" and "for" are dropped; punctuation splits words (`iana.org` becomes `iana org`), and single letters or digits are dropped.
+- Results are ranked by relevance and grouped by source; a link saved several times shows once. If nothing matches, it drops words from the end of your query, then tries any one of your words.
+- By default only `ok` saves are shown, and "partial matches hidden" tells you when `--status all` would show more. Without API keys, every GitHub save and every YouTube video and playlist is partial, so `--status all` matters.
+
+<details>
+<summary>Filters</summary>
+
+| Flag | Narrows to |
 | --- | --- |
-| `--source <list>` | `github`, `youtube`, `web`, `twitter` (comma-separated) |
-| `--kind <list>` | e.g. `video`, `repository`, `article`, `social-post`, `docs`, `paper`; see `pre-kompl kinds` |
-| `--folder <prefix>` | Folder path starts with this, e.g. `Research` or `Research\|Agents` |
-| `--creator <list>` | Creator name prefix, e.g. a YouTube channel |
-| `--topic <list>` | GitHub topic prefix |
-| `--status <list>` | Ingest status, default `ok`; `--status all` includes partial rows |
-| `--partial <list>` | Partial reason, e.g. `dead_link`, `missing_api_key`; use with `--status all` |
-| `--subject <name\|id>` | One subject on the set list: every save with it through a topic word (`topic`) or an agent tag (`agent`), each hit saying which; saves tagged unsure are listed apart after the sure ones |
-| `--limit <n>` | Number of results, default 20, max 100 |
-| `--json` | Full result envelope (hits, facet counts, relaxation, hidden partial count). Each hit has `subjects` (id, name, origin `topic` or `agent`, `unsure`); `facets.subject` counts saves per set subject; with `--subject`, `subject`, `unsure_items` and `unsure_count` hold the unsure tags kept apart |
+| `--source <list>` | `github`, `youtube`, `web`, `twitter` |
+| `--kind <list>` | kinds, such as `video,paper` (see [Kinds](#kinds)) |
+| `--folder <prefix>` | bookmark folders starting with this path, such as `"Pottery"` or `"Hobbies\|Birds"` |
+| `--creator <list>` | creators whose name starts with this |
+| `--topic <list>` | GitHub topics starting with this |
+| `--status <list>` | `ok` (default), `partial`, or `all` for every status |
+| `--partial <list>` | partial reasons, such as `dead_link` |
+| `--subject <name\|id>` | one subject from your set list (see [Subjects](#subjects)) |
+| `--limit <n>` | how many results (default 20, at most 100) |
+| `--json` | the full result as JSON, for scripts and agents |
 
-An empty query needs at least one filter. The default output groups hits by source and ends with refinement suggestions drawn from the facet counts.
+Lists are comma-separated. Filters combine with words: `pre-kompl search glaze --folder Pottery --status all`.
 
-### Other commands
+</details>
+
+An empty query with a filter browses instead, newest save first: `pre-kompl search "" --kind social-post`, or `pre-kompl search "" --partial dead_link --status all --limit 100`. A search with no words and no filter is refused, so the whole catalog is never dumped by accident.
+
+For anything search can't express (date ranges, counts, exact address lookups), `pre-kompl sql` runs a read-only query: `pre-kompl sql "SELECT kind, COUNT(*) AS n FROM instances GROUP BY kind ORDER BY n DESC"`. Only `SELECT` and `WITH` are accepted. Output is pipe-separated, or JSON with `--json`; `--limit <n>` adds a limit when the query has none.
+
+## Kinds
+
+Every save gets one *kind*: what format it is, not what it is about. `pre-kompl kinds` prints all 21 with what each is for and not for; `pre-kompl kinds --json` gives the same list to an agent.
+
+<details>
+<summary>The 21 kinds</summary>
+
+| Kind | For |
+| --- | --- |
+| `video` | One video, on any site |
+| `video-playlist` | An ordered list of videos or episodes |
+| `audio` | A podcast episode or show page, or an audio recording |
+| `image` | A picture, photo, diagram or infographic |
+| `profile` | A person's or organisation's page on a platform: a YouTube channel, a GitHub account, an X profile |
+| `repository` | A code repository on GitHub, GitLab or a similar code host |
+| `social-post` | A short post on X, Bluesky, Mastodon, Threads or LinkedIn |
+| `forum-post` | A forum thread, a Q&A question or a community board |
+| `article` | A news, magazine or reference article, including an encyclopedia entry |
+| `blog-post` | A post on a blog or newsletter |
+| `paper` | A research paper, preprint or thesis |
+| `docs` | Documentation, guides, tutorials and manuals |
+| `course` | A course or programme with lessons |
+| `book` | A book or e-book: its publisher, library or catalogue page, or the file |
+| `document` | A file such as a PDF, slide deck or office file, when no other format is known |
+| `model` | A page for one AI model |
+| `dataset` | A page for one dataset |
+| `tool` | A page of a software product you use: sign-in, pricing, app, download pages |
+| `website` | A whole site, saved by its front page |
+| `webpage` | An ordinary web page whose format no rule has identified yet |
+| `other` | Judged, and nothing above fits |
+
+</details>
+
+YouTube, GitHub and X saves get their kind from their own importer. Web saves go through fixed rules, and the first sure answer wins: the file type in the address, then well-known sites, then the page's own label read at import, then the shape of the address (`/docs/`, `/blog/...`, a front page). When no rule is sure, the save is `webpage` rather than a guess. The full order is in [docs/decisions/kind-rule-order.md](docs/decisions/kind-rule-order.md). `pre-kompl status` counts `website`, `webpage` and `other` as "Format still unknown". `pre-kompl reclassify` re-applies the kind rules (and the dead-link and brand-title rules) to stored saves without going online; run it after updating pre-KOMPL. Older kind names (`github-repo`, `tweet`, `creator-page`, `github-creator-page`) still work in `--kind` for one release.
+
+## Subjects
+
+Folders say where you put a link; subjects say what it is about. pre-KOMPL keeps one subject list for your catalog, built by your agent and checked by code:
+
+- **Your agent does the thinking.** It reads every save's title and a closer sample, proposes the list, and tags each save with one subject (or says none fits), quoting the words that show it.
+- **pre-KOMPL's code checks the work.** It checks the list's rules (no catch-all names such as "Misc", sizes that fit your catalog), checks that every quote really is in the save's own text, retires subjects too small to keep, and logs every change so it can be undone.
+- **You don't approve anything.** Ask in plain words for a rename, merge, split, retire or undo; the skill teaches the agent the commands. A change you asked for is never reversed by the agent.
+
+You start it by asking your agent, for example "build a subject list for my saves". The agent reads the size rules, reads every title, writes summaries of a sample of 50 saves, proposes the list, sets it, tags the catalog in batches of up to 50, retires subjects under the size floor and re-tags their saves, answers a split review for an outsized subject, turns repeated wishes into new subjects, and ends with a short digest. Testing the list on 30 saves before tagging (the trial) is optional and runs only when you ask. Sizes scale with your catalog: at 150 saves each subject needs at least 5 saves, the list aims at 6 to 12 subjects, and a subject above 30 saves is reviewed for a split.
+
+The steps, the corrections, what happens after an import, and upkeep are explained in [docs/subjects.md](docs/subjects.md). The contract for each command (file shapes, JSON fields, refusals) is in [skills/pre-kompl-search/subject-run.md](skills/pre-kompl-search/subject-run.md).
+
+### What code checks on every tag
+
+- **The quote.** A tag counts only if its quote (at least 3 letters or digits, not only small words or address parts such as "github com") is found, as whole words, in the save's title, description, address or video tags. A refused quote is resent once from the save's own words; if the second quote also fails, the tag is stored as *unsure*.
+- **Unsure.** Code also marks a tag unsure when the save's own text holds fewer than 15 letters and digits, or, after a trial, when the two trial runs answered it differently. The count includes the save's address, so very few saves are thin. A dead page is answered like any save, and a paywalled page is never fetched, so it can be tagged from words in its address alone. An unsure tag keeps the agent's answer but never counts toward the subject. Treat *unsure* as "code had a reason to doubt", not as a list of every doubtful tag.
+- **No subject fits.** The agent may say no subject fits a save and name the subject it would want. Off-topic saves stay that way: a wish becomes a subject only when enough saves (the size floor) wish for the same thing.
+
+Each save gets at most one subject from the agent. GitHub topic words are the only words that can be attached to a subject directly (its *variants*); a GitHub save whose topic words belong to a subject has that subject already. Topics come from the GitHub API, so without `GITHUB_TOKEN` there are none, and the agent tags every save itself.
+
+### What the checks cannot tell
+
+How good a subject list is depends on the model your agent uses: use the strongest model you have. The code's checks catch a quote that is not in the save, not a subject that is the wrong choice.
+
+### What you see
+
+`pre-kompl status` ends with the subject counts. From the test catalog, after one batch where one quote failed twice:
+
+```text
+Subject tags (list set, 2 subjects):
+  With a subject:   8 (0 through topic words, 8 tagged)
+  Unsure:           1
+  No subject fits:  1
+  Not yet tagged:   0
+  Topic words waiting for review: 0 (in 0 groups)
+```
+
+Search by subject with `--subject`. Unsure tags are listed apart, after the sure results (trimmed):
+
+```text
+$ pre-kompl search "" --subject "birdwatching" --status all
+
+4 results for "" with subject "Birdwatching"
+
+GITHUB (1)
+  shorebird-id: identify shorebirds from photos
+    folder: Birds
+    subjects: Birdwatching (agent)
+    https://github.com/example-org/shorebird-id
+    ⚠ partial:missing_api_key
+...
+Unsure tags for "Birdwatching" (1), kept apart:
+
+  (no title)
+    folder: —
+    unsure: Birdwatching (agent)
+    https://www.economist.com/science-and-technology/2024/04/10/how-birds-navigate
+    ⚠ partial:paywalled
+```
+
+Each result says how it got its subject: `agent` (tagged) or `topic` (through a GitHub topic word). Subject names are also part of plain keyword search, so `pre-kompl search "birdwatching" --status all` finds the same 4 tagged saves. Every run ends with a digest of plain facts the agent passes on to you; `pre-kompl subjects counts` shows the whole-catalog figures at any time.
+
+## All commands
 
 | Command | What it does |
 | --- | --- |
-| `pre-kompl status` | Counts by source, kind and status, and how many saves' format is still unknown (`website`, `webpage` and `other` together), and the subject-tag counts (with a subject, unsure, no subject fits, not yet tagged, and, once the list is set, the topic words waiting for review) |
-| `pre-kompl partials [-n <count>]` | Incomplete rows, grouped by reason |
-| `pre-kompl errors [-n <count>]` | Inputs that failed to ingest |
-| `pre-kompl reclassify` | Re-applies logic-only rules (the kind rules for web saves, dead-link detection and similar) to existing rows; no network. The first run after an upgrade can move many web saves to a new kind |
-| `pre-kompl kinds [--json]` | Lists the 21 kind values, each with what it is for and not for |
-| `pre-kompl subjects gather [--min-saves <n>] [--json]` | The evidence for building a subject list: GitHub topic groups made by spelling rules, and clues (video tags, title words, sites, channels) on at least 3 saves; reads only |
-| `pre-kompl subjects sample [--size <n>] [--redraw] [--json]` | Draws once, stores and prints the build sample: 50 saves without GitHub topics, spread across sources and folders; `--redraw` replaces it only before any subject list exists |
-| `pre-kompl subjects summaries <file\|-> [--json]` | Stores the agent's one-line summary for build-sample saves (`{ "summaries": { "<save id>": "one line" } }`) |
-| `pre-kompl subjects propose <file\|-> [--json]` | Checks a proposed subject list against the list rules and stores it as proposed; refused until every sample save has a summary. A new proposal replaces the proposed list, and a subject with the same name keeps its identifier; and, after a trial that crossed a threshold, the one fix round (subjects it leaves out are retired, not deleted). Once the list is set, a proposal is taken only when `subjects counts` has requested a new list: it is stored apart while the set list stays in use, and goes through its own trial and at most one fix round before `subjects set` replaces the list |
-| `pre-kompl subjects list [--json] [--out <file>]` | The stored subjects: identifier, name, state, origin, notes and topic groups; `--out` writes the same view (or the JSON) to a new file and refuses an existing one |
-| `pre-kompl subjects new-words [--min-saves <n>] [--json]` | Once the list is set, the topic words waiting for review: spelling groups on at least 3 saves that reached that count after the list was set and that no subject holds. They stay searchable as GitHub topics until the next list proposal takes them up; reads only |
-| `pre-kompl subjects trial [--size <n>] [--run <1\|2>] [--json]` | Draws once, stores and prints the trial sample: 30 saves outside the build sample and the topic mappings, spread across sources and folders, with two recorded list orders (run 2 is run 1 reversed); `--run` shows one run's order only |
-| `pre-kompl subjects trial-tags <file\|-> [--min-own-text <n>] [--min-agreement <pct>] [--max-no-fit <pct>] [--max-share <pct>] [--json]` | Stores one trial run's tags (`{ "run": 1, "tags": [ { "save", "subject", "quote" } or { "save", "subject": null, "wish" } ] }`; run 2 also sends `"fresh_context": true`). A subject counts only when its quote is in the save's own title, description, address or video tags; dead pages and saves with under 15 letters and digits of own text are stored as unsure. The run that completes the trial reports agreement, the no-fit share and the largest subject's share, and sets the list at once unless a threshold (80%, 20%, a third) is crossed |
-| `pre-kompl subjects single-run [--max-no-fit <pct>] [--max-share <pct>] [--json]` | Records that the second run could not start in a fresh context; the trial completes on run 1 alone, recorded as "single run" |
-| `pre-kompl subjects set [--json]` | Sets the proposed list after a complete trial: after its one fix round, or keeping the list as it is. For a new list on a set list, subjects that keep their identifier keep their tags, and the saves of dropped subjects return to the tagging queue |
-| `pre-kompl subjects queue [--limit <n>] [--retag] [--json]` | The saves still to tag (no batch tag, no topic mapping), 50 at a time in id order, with their evidence and the set list; refused until the trial is recorded and the list is set. `--retag` shows the re-tag offer instead: unsure saves not yet retried twice, no-fit saves tagged before a subject added from wishes, and saves whose own text names such a subject |
-| `pre-kompl subjects tag <file\|-> [--min-own-text <n>] [--json]` | Stores one batch of tags (`{ "tags": [ { "save", "subject", "quote" } or { "save", "subject": null, "wish" } ] }`) through the same quote check and thin-evidence rule as the trial; saves the two trial runs disagreed on are stored as unsure, and any mistake refuses the whole batch. A tagged save is re-tagged only after its batch is undone, or with `--retag` when it is on the re-tag offer: each new tag then replaces the save's tag, and an unsure save is retried at most twice |
-| `pre-kompl subjects undo-batch <batch-id> [--json]` | Undoes a whole batch: its tags are removed, so its saves are not yet tagged again; the change log keeps a copy of the batch. Undoing a re-tag batch puts back the tags it replaced |
-| `pre-kompl subjects review [--batch <id> \| --subject <id\|name>] [--json]` | Shows the stored batches, one batch's tags, or one subject's tags with unsure tags apart; reads only, and never required |
-| `pre-kompl subjects change <file\|-> [--json]` | Corrects the set list (`{ "asked_by": "user" or "agent", "changes": [ ... ] }`): `rename`, `notes` (edit "for" or "not for"), `retire`, `merge` (one subject into another) and `split` (some topic words into a new subject). A file applies all or nothing, every change is checked against the list rules and logged, and a change the user asked for can't be altered by one they did not ask for; refused until the list is set. Tags follow: a merge moves the merged subject's tags to the subject it joins, and a split or retire returns that subject's tagged saves to the tagging queue |
-| `pre-kompl subjects log [--limit <n>] [--json]` | The subject change log, newest first (corrections with their tag moves, tag batches, topic words an import joined by spelling, undos and setting the list), and which change `subjects undo` would reverse next; reads only |
-| `pre-kompl subjects undo --asked-by <user\|agent> [--json]` | Undoes the newest change not yet undone (a correction with its tag moves, a tag batch, an import's spelling joins, a subject added from wishes or an upkeep retirement) exactly, one change at a time; setting the list and a new proposed list are not undone |
-| `pre-kompl subjects counts [--max-share <pct>] [--max-near-empty <pct>] [--json]` | Whole-catalog figures once the list is set: the largest subject's share of all saves, the subjects with 0 or 1 save, the no-fit and unsure shares and the saves not yet tagged. After tagging, a largest share above a quarter or too many near-empty subjects (both settings) records a request for a new list at the next sync, kept until a new list is proposed |
-| `pre-kompl subjects digest [--write] [--tokens <n>] [--max-share <pct>] [--max-near-empty <pct>] [--json]` | With `--write`, the end-of-run digest: a few lines of plain facts (subjects, saves with a subject, no fit, unsure, how the list was tested, changes since the last digest, the agent's reported tokens) that ask nothing of the reader; without, prints the latest digest |
-| `pre-kompl subjects wishes [--json]` | The wished-for subjects of no-fit saves not yet used by a new subject, with a tally by spelling; reads only |
-| `pre-kompl subjects add-wished <file\|-> [--min-saves <n>] [--json]` | Takes the agent's grouping of wishes by meaning (`{ "subjects": [ { "name", "for", "not_for", "saves": [save ids] } ] }`); a group on at least 3 saves (a setting) becomes a set subject, only if the whole list still passes the list rules. Logged, and undone by `subjects undo` |
-| `pre-kompl subjects upkeep [--json]` | Opens an upkeep run after a sync: retires a subject that had no saves at this run and the one before (logged, undone by `subjects undo`; a subject whose retirement was undone is kept), and prints the run's checklist and steps |
-| `pre-kompl rebuild-fts` | Rebuilds the search index; normally automatic |
-| `pre-kompl sql "<query>"` | Read-only SQL, see below |
+| `pre-kompl ingest <folder>` | Import every export file in a folder and its subfolders |
+| `pre-kompl status` | Where the catalog is, counts by source, kind and status, and the subject counts |
+| `pre-kompl search <query>` | Search, with the filters above |
+| `pre-kompl partials [-n <count>]` | Partial saves grouped by reason, with examples (20 by default) |
+| `pre-kompl errors [-n <count>]` | Inputs that could not be stored (20 by default) |
+| `pre-kompl kinds [--json]` | The 21 kinds with what each is for and not for |
+| `pre-kompl reclassify` | Re-apply the kind and status rules to stored saves, offline |
+| `pre-kompl sql <query> [--json] [--limit <n>]` | A read-only SQL query |
+| `pre-kompl rebuild-fts` | Rebuild the search index (rarely needed: the index upgrades itself) |
+| `pre-kompl install-skill` | Install or update the agent skill |
+| `pre-kompl subjects <command>` | The subject list, 24 commands: build it (`counts`, `titles`, `gather`, `sample`, `summaries`, `propose`, `list`, `set`), tag (`queue`, `tag`, `review`, `undo-batch`), after tagging (`consolidate`, `wishes`, `add-wished`, `digest`), correct it (`change`, `log`, `undo`), after a sync (`upkeep`, `new-words`), and the optional trial (`trial`, `trial-tags`, `single-run`) |
 
-### Read-only SQL
+`pre-kompl <command> --help` shows a command's flags, for example `pre-kompl subjects tag --help`. Every `subjects` command also takes `--json`. Their settings (`--min-saves`, `--size`, `--min-own-text`, `--min-agreement`, `--max-no-fit`) keep their defaults unless you ask your agent to change them; the size rules have no setting.
 
-For questions `search` can't express (date ranges, exact URL lookups, custom counts):
+## Your data and privacy
 
-```bash
-pre-kompl sql "SELECT bookmark_folder_path, COUNT(*) c FROM items GROUP BY 1 ORDER BY c DESC LIMIT 5"
-pre-kompl sql "SELECT title, source FROM instances WHERE ingest_status = 'ok'" --limit 10 --json
-```
+- **Where it lives.** The catalog is one SQLite file, `~/.pre-kompl/catalog.db` by default (`PRE_KOMPL_HOME` and `PRE_KOMPL_DB` move it). `pre-kompl status` prints its path. Back it up like any file.
+- **Backups before upgrades.** When a new version changes the catalog's structure, pre-KOMPL first copies the file next to itself (`catalog.db.bak-before-upgrade-v<N>-<date>-<time>`). If the copy fails, nothing is changed. `pre-kompl sql` opens the catalog read-only and never upgrades it.
+- **What goes online, and when.** Only `ingest` uses the network: each new web page is fetched once to read its title, description and page labels (at most 64 KB, 2-second timeout), except the paywalled sites above; with `YOUTUBE_API_KEY`, YouTube ids and channel handles go to the YouTube Data API; with `GITHUB_TOKEN`, repository and account names go to the GitHub API; with `FIRECRAWL_API_KEY`, the addresses of pages that blocked the first read go to Firecrawl. Every other command works offline. There is no telemetry.
+- **No AI model inside.** pre-KOMPL never calls a language model. When your agent builds subjects or answers questions, it reads your saves' titles, descriptions and addresses, so that text goes wherever your agent sends its prompts: building a subject list sends every save's title, site and folder once, then the saves in batches of up to 50.
+- **Keys stay out of git.** The repository ignores `.env` and `*.db` files, so keys and a catalog kept in the clone are not committed by accident.
 
-The database is opened read-only and only `SELECT` / `WITH` statements are accepted. Output is pipe-separated with a header row, or an array of row objects with `--json`. `--limit <n>` appends a `LIMIT` when the query has none. No `sqlite3` binary is needed. The main tables are `instances` (one row per resource), `items` (one row per save; `save_date` is in milliseconds) and `authorities` (creators); the skill file lists their columns.
+### What the API keys do
 
-### Re-ingest or reclassify
+| Without the key | With the key |
+| --- | --- |
+| YouTube saves are `partial / missing_api_key`: bookmark title and address only | Title, description, channel (as creator) and video tags. Each import prints the quota used out of 10,000 daily units |
+| GitHub saves are `partial / missing_api_key`: bookmark title and address only | Description, topics, top languages and owner. Topics also feed the subject list |
+| Web pages that block the first read stay `partial` (`blocked`, `failed`, ...) | Firecrawl renders the page and tries again, up to `FIRECRAWL_BUDGET` credits per import |
 
-Ingest skips resources already in the catalog, so it never re-fetches them.
+## Limits and known issues
 
-- When an update only changes logic (dead-link detection, status rules), run `pre-kompl reclassify`. It's fast, deterministic and costs no API calls.
-- Web saves keep the page's own type labels (og:type and JSON-LD types), so a later change to the kind rules for labels applies through `reclassify`. Saves ingested before this version have no labels until they are ingested again.
-- When you need fresh data, for example after adding an API key, delete the catalog file and run `ingest` again.
-- If `CANONICALIZATION_RULES_VERSION` in `src/config.ts` changes, the old catalog refuses to open until you delete it and re-ingest.
+- **Keys added later don't refresh old saves.** Saves already stored are not fetched again, so a key you add later only helps new saves. A full refresh means starting a new catalog (move `catalog.db` aside and import again), which also starts the subject list over.
+- **Descriptions are short.** pre-KOMPL stores the title and a short description, not the page text. It is good for finding and sorting, not for comparing what pages say.
+- **Re-importing a notes file repeats its saves.** Notes files have no save dates, so each import records each link's save again (the link itself is still stored once and shows once in search). Every import also records its errors again, so `pre-kompl errors` lists them twice after a second import of the same files.
+- **Tweets need an X export for their text.** A tweet that appears only in your browser bookmarks or notes is stored as `partial / empty_text` until an X export with that tweet is imported.
+- **GitHub gists are not supported.** They are listed by `pre-kompl errors`.
+- **One subject per save from the agent,** and only GitHub topic words can be attached to a subject directly.
+- **Results depend on the model.** See [What the checks cannot tell](#what-the-checks-cannot-tell); small models do badly.
+- **Upgrading across an address-rule change** stops with "Canonicalization rules version mismatch". The message says what to do: start a new catalog and import again.
+- **Not released yet.** Version 0.1.0 is not on npm, and the Claude Code plugin has no marketplace entry.
 
-## Your data stays local
+## Design notes for librarians
 
-The catalog is a single SQLite file on your machine. Network calls happen only during `ingest`: to the bookmarked web pages (to read titles and descriptions) and to the YouTube, GitHub and Firecrawl APIs if you set keys. `search`, `sql`, `status` and the other commands run offline. There is no telemetry. Your agent sees whatever the searches return, so the usual rules of the agent you use apply.
+Libraries have long worked on the problems a pile of bookmarks has. pre-KOMPL borrows the patterns that still work at the scale of one person's saves:
 
-## Development
+| Problem | Library answer | In pre-KOMPL |
+| --- | --- | --- |
+| The same resource saved twice | Work / Instance / Item (FRBR, [BIBFRAME](https://www.loc.gov/bibframe/)) | Each save is an Item; the resource it points at is an Instance, so saves of the same video, repository or tweet collapse onto one Instance |
+| Several axes at once | Faceted, post-coordinate classification (Ranganathan) | Kind, source, creator, folder, date, status and subject are stored apart and combined at search time |
+| One creator, many names | Authority control (Cutter) | One authority record per creator and platform, holding the display name and the handle as a variant; both are indexed |
+| Links rot and move | Access points (MARC 856) | Each save keeps the address exactly as saved, for opening, and a canonical address, for matching. Dead links are flagged, never dropped |
+| "Find that one thing" versus "what do I have on X" | Known-item versus subject search | BM25 full-text search for known items; facet counts and query relaxation for subject searches |
 
-`npm run typecheck` is the correctness gate; there is no test runner. [AGENTS.md](./AGENTS.md) covers the data model and code conventions.
+The subject list is a small controlled vocabulary built from the collection itself: it is drafted from the titles of every save and a closer sample, each subject has scope notes ("for" and "not for"), and subject sizes scale with the collection (literary warrant: a subject needs enough saves to exist). Indexing consistency is tested by tagging the same saves twice in separate contexts, only when you ask for the trial. It is deliberately flat: one subject per save from the agent, no broader, narrower or related terms, and GitHub topic words as the only entry terms. Grouping several Instances under one Work is not built.
 
-## License
+**Further reading:** C. A. Cutter, *Rules for a Dictionary Catalog* (1876); S. R. Ranganathan, *Colon Classification* (1933); IFLA, *Functional Requirements for Bibliographic Records* (1998); Library of Congress, *BIBFRAME 2.0*; R. Tagliacozzo & M. Kochen, "Information-seeking behavior of catalog users" (1970); S. Robertson & S. Walker, "Some simple effective approximations to the 2-Poisson model for probabilistic weighted retrieval" (1994); E. Svenonius, *The Intellectual Foundation of Information Organization* (2000).
 
-[MIT](./LICENSE)
+## Relation to KOMPL
+
+pre-KOMPL is a small, standalone sibling of [KOMPL](https://github.com/tuirk/Kompl). It was designed as the cheap first step: catalog everything for a few API calls, see what you have, and send only what is worth the cost to KOMPL's full-text processing. It reuses KOMPL's reader for X bookmark exports and needs nothing else from it.
+
+## Contributing
+
+Code conventions, the data model and the rules for changing the catalog structure are in [AGENTS.md](AGENTS.md). Design decisions are recorded in [docs/decisions/](docs/decisions/). `npm run typecheck` is the correctness gate; there is no test runner.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

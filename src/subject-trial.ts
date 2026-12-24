@@ -13,7 +13,6 @@ import { openDb, syncSubjectFts } from "./db.js";
 import { loadConfig } from "./config.js";
 import {
   drawSample,
-  findBuildSample,
   folderPaths,
   loadSampleSaves,
   mainFolder,
@@ -25,15 +24,18 @@ import {
 } from "./subject-sample.js";
 import { checkTag, DEFAULT_MIN_OWN_TEXT, loadSaveEvidence, QUOTE_MIN_CHARS, quoteChars, type CheckedTag } from "./subject-checks.js";
 import { norm } from "./subject-list.js";
-import { openReproposal, replaceList, type Replaced } from "./subject-reproposal.js";
+import { openReproposal, replaceList, ReplacementRefused, type Replaced } from "./subject-reproposal.js";
+import { catalogSaves } from "./subject-size.js";
 
-// FR-28: every figure here is a setting, passed as a flag by the agent on the user's
-// behalf, like `sample --size` and `gather --min-saves`. A third is compared exactly
-// (`largest * 3 > of`) unless `--max-share` is given.
+// FR-28 (amended, D-029): the trial is optional, and its figures are settings passed as
+// flags by the agent on the user's behalf, like `sample --size`. There is no share
+// check: on 30 saves one large subject is normal for a person with one big interest, and
+// the list's shape is judged after the whole catalog is tagged (consolidation's split
+// review). No-fit triggers the fix round above 40%, since a sample this small leaves
+// many saves outside a short list.
 export const DEFAULT_TRIAL_SIZE = 30;
 export const DEFAULT_MIN_AGREEMENT = 80;
-export const DEFAULT_MAX_NO_FIT = 20;
-export const DEFAULT_MAX_SHARE = 100 / 3;
+export const DEFAULT_MAX_NO_FIT = 40;
 
 export type TrialState = "waiting_for_runs" | "fix_round_allowed" | "fix_round_used" | "list_set";
 
@@ -41,7 +43,7 @@ export interface Problem { rule: string; message: string }
 
 interface RunRow { id: string; run_number: number; list_order_json: string; fresh_context: number | null }
 
-export interface Thresholds { minAgreement: number; maxNoFit: number; maxShare: number | null }
+export interface Thresholds { minAgreement: number; maxNoFit: number }
 
 export interface TrialFigures {
   saves: number;
@@ -53,7 +55,7 @@ export interface TrialFigures {
   largest: { subject_id: string; name: string; tags: number; of: number; percent: number } | null;
 }
 
-export interface Crossed { threshold: "agreement" | "no_fit" | "largest_share"; percent: number; setting: number | "1/3"; text: string }
+export interface Crossed { threshold: "agreement" | "no_fit"; percent: number; setting: number; text: string }
 
 const pct = (n: number, of: number) => (of === 0 ? 0 : Math.round((n * 1000) / of) / 10);
 
@@ -89,11 +91,14 @@ export function coveredByTopicMapping(db: DB): Set<string> {
   return out;
 }
 
+// Every build sample, not only the newest: after `sample --redraw` the older samples'
+// saves were read for the list too, so a trial on them is not a fresh test (week-03
+// review note).
 function buildSaveIds(db: DB): Set<string> {
-  const build = findBuildSample(db);
-  if (!build) return new Set();
   return new Set(
-    (db.prepare("SELECT instance_id FROM sample_saves WHERE sample_id = ?").all(build.id) as Array<{ instance_id: string }>)
+    (db
+      .prepare("SELECT DISTINCT ss.instance_id FROM sample_saves ss JOIN samples s ON s.id = ss.sample_id WHERE s.purpose = 'build'")
+      .all() as Array<{ instance_id: string }>)
       .map((r) => r.instance_id)
   );
 }
@@ -208,7 +213,7 @@ export function trialFigures(db: DB, sampleId: string): TrialFigures {
 }
 
 // Whole counts, so a figure exactly at a threshold never crosses it by rounding:
-// 24 of 30 agreeing (80%) and 10 of 30 for one subject (a third) do not cross.
+// 24 of 30 agreeing (80%) and 12 of 30 no-fit (40%) do not cross.
 export function crossedThresholds(f: TrialFigures, t: Thresholds): Crossed[] {
   const out: Crossed[] = [];
   if (f.agreement && f.agreement.agreeing * 100 < t.minAgreement * f.agreement.of) {
@@ -217,23 +222,11 @@ export function crossedThresholds(f: TrialFigures, t: Thresholds): Crossed[] {
   if (f.no_fit.tags * 100 > t.maxNoFit * f.no_fit.of) {
     out.push({ threshold: "no_fit", percent: f.no_fit.percent, setting: t.maxNoFit, text: `no subject fits ${f.no_fit.percent}% is above ${t.maxNoFit}%` });
   }
-  if (f.largest) {
-    const over = t.maxShare === null ? f.largest.tags * 3 > f.largest.of : f.largest.tags * 100 > t.maxShare * f.largest.of;
-    if (over) {
-      const setting = t.maxShare === null ? "a third" : `${t.maxShare}%`;
-      out.push({
-        threshold: "largest_share",
-        percent: f.largest.percent,
-        setting: t.maxShare ?? "1/3",
-        text: `"${f.largest.name}" holds ${f.largest.percent}% of the tags, above ${setting}`,
-      });
-    }
-  }
   return out;
 }
 
 function thresholdsJson(t: Thresholds) {
-  return { min_agreement: t.minAgreement, max_no_fit: t.maxNoFit, max_share: t.maxShare ?? "1/3" };
+  return { min_agreement: t.minAgreement, max_no_fit: t.maxNoFit };
 }
 
 // Sets every proposed subject and writes the one `list_set` log row. `asked_by` is
@@ -241,15 +234,17 @@ function thresholdsJson(t: Thresholds) {
 // set`. Runs inside the caller's transaction.
 // FEATURE-013: when the trial is an open re-proposal's, the staged list replaces the set
 // list (`replaceList`), and the record says what was kept, added and dropped.
-function setList(db: DB, sampleId: string, askedBy: "run" | "agent", thresholds: Thresholds | null): { subjects: number; retired: number } {
+// FEATURE-032: `sampleId` is null for a list set without a trial (D-029); the record
+// then says `trial: null` and carries no figures.
+function setList(db: DB, sampleId: string | null, askedBy: "run" | "agent", thresholds: Thresholds | null): { subjects: number; retired: number } {
   const now = Date.now();
   const rp = openReproposal(db);
-  const replacing = rp && rp.trial?.id === sampleId ? rp : null;
+  const replacing = rp && (rp.trial?.id ?? null) === sampleId ? rp : null;
   const ids = replacing
     ? replacing.staged.map((s) => s.id)
     : (db.prepare("SELECT id FROM subjects WHERE state = 'proposed' ORDER BY id").all() as Array<{ id: string }>).map((r) => r.id);
-  const figures = trialFigures(db, sampleId);
-  const fix = fixRoundRow(db, sampleId);
+  const figures = sampleId === null ? null : trialFigures(db, sampleId);
+  const fix = sampleId === null ? undefined : fixRoundRow(db, sampleId);
   const retired = fix ? (JSON.parse(fix.new_json) as { retired_ids?: string[] }).retired_ids?.length ?? 0 : 0;
   let replaced: Replaced | null = null;
   if (replacing) replaced = replaceList(db, replacing, now);
@@ -258,8 +253,10 @@ function setList(db: DB, sampleId: string, askedBy: "run" | "agent", thresholds:
     trial: sampleId,
     subject_ids: ids,
     figures,
-    single_run: figures.single_run,
+    single_run: figures?.single_run ?? false,
     fix_round_used: fix !== undefined,
+    // N at setting: the growth trigger compares against it (FEATURE-035).
+    saves: catalogSaves(db),
   };
   if (thresholds) record.thresholds = thresholdsJson(thresholds);
   if (replaced) {
@@ -306,14 +303,26 @@ function percentFlag(flag: string, v: string): number {
   return n;
 }
 
-interface ThresholdOpts { minAgreement?: string; maxNoFit?: string; maxShare?: string }
+interface ThresholdOpts { minAgreement?: string; maxNoFit?: string }
 
 function thresholdsFrom(opts: ThresholdOpts): Thresholds {
   return {
     minAgreement: opts.minAgreement === undefined ? DEFAULT_MIN_AGREEMENT : percentFlag("--min-agreement", opts.minAgreement),
     maxNoFit: opts.maxNoFit === undefined ? DEFAULT_MAX_NO_FIT : percentFlag("--max-no-fit", opts.maxNoFit),
-    maxShare: opts.maxShare === undefined ? null : percentFlag("--max-share", opts.maxShare),
   };
+}
+
+// A re-proposal's replacement that would break the list rules throws inside the
+// transaction, so better-sqlite3 has rolled it all back, this run's tags included; the
+// command refuses by name instead of a raw error (FEATURE-038, FU-043).
+function refusedReplacement(fn: () => void): Problem[] | null {
+  try {
+    fn();
+    return null;
+  } catch (e) {
+    if (e instanceof ReplacementRefused) return e.problems;
+    throw e;
+  }
 }
 
 function refuse(problems: Problem[], json: boolean | undefined, what: string): never {
@@ -692,7 +701,7 @@ export function cmdSubjectsTrialTags(
           };
         });
         let completed: ReturnType<typeof completeTrial> | null = null;
-        db.transaction(() => {
+        const replaced = refusedReplacement(() => db.transaction(() => {
           const now = Date.now();
           // made_by is written explicitly: tags are agent-made, apart from topic
           // mappings and from the user's corrections (AC-007).
@@ -703,8 +712,9 @@ export function cmdSubjectsTrialTags(
           for (const r of results) ins.run(`tag_${randomUUID().slice(0, 12)}`, r.save, r.subject_id, r.outcome, r.quote, r.wish, thisRun.id, now);
           if (input.run === 2) db.prepare("UPDATE trial_runs SET fresh_context = 1 WHERE id = ?").run(thisRun.id);
           if (isComplete(db, runsOf(db, sample.id))) completed = completeTrial(db, sample.id, thresholds);
-        })();
-        out = { results, completed, state: trialState(db, sample) };
+        })());
+        if (replaced) problems = replaced;
+        else out = { results, completed, state: trialState(db, sample) };
       }
     }
   } finally {
@@ -736,10 +746,11 @@ export function cmdSubjectsTrialTags(
   console.log(
     `Stored run ${input.run}: ${results.length} tags (${count("subject")} with a subject, ${count("no_fit")} no subject fits, ${count("unsure")} unsure).`
   );
+  // Trial evidence keeps a failed quote as no-fit, with no resend (D-026 is for
+  // batches): each run is one fresh answer to compare, not a draft to fix.
   for (const r of results) {
     if (r.check === "quote_only_in_folder") console.log(`  ${r.save}: quote found only in a folder name; no subject fits, wish "${r.wish}" kept.`);
     if (r.check === "quote_not_found") console.log(`  ${r.save}: quote not found in the save's own text; no subject fits, wish "${r.wish}" kept.`);
-    if (r.unsure_reason === "dead_page") console.log(`  ${r.save}: unsure: dead page (${r.partial_reason}).`);
     if (r.unsure_reason === "thin_text") console.log(`  ${r.save}: unsure: own text ${r.own_text_length} letters and digits, under ${minOwnText}.`);
   }
   if (!completed) {
@@ -777,11 +788,12 @@ export function cmdSubjectsSingleRun(opts: { json?: boolean } & ThresholdOpts = 
       problems = [{ rule: "single_run_recorded", message: "The trial is already recorded as a single run." }];
     } else {
       let completed: ReturnType<typeof completeTrial> | null = null;
-      db.transaction(() => {
+      const replaced = refusedReplacement(() => db.transaction(() => {
         db.prepare("UPDATE trial_runs SET fresh_context = 0 WHERE id = ?").run(run2.id);
         if (isComplete(db, runsOf(db, sample.id))) completed = completeTrial(db, sample.id, thresholds);
-      })();
-      out = { completed, state: trialState(db, sample) };
+      })());
+      if (replaced) problems = replaced;
+      else out = { completed, state: trialState(db, sample) };
     }
   } finally {
     db.close();
@@ -806,11 +818,22 @@ export function cmdSubjectsSingleRun(opts: { json?: boolean } & ThresholdOpts = 
 
 // ---- `pre-kompl subjects set` ---------------------------------------------------
 
-// Sets the list after the fix round, or when the agent keeps the list as it is.
+// Sets the list after the fix round, when the agent keeps the list as it is, or with
+// no trial at all (D-029: the trial is optional, for a first list and a re-proposal).
 export function cmdSubjectsSet(opts: { json?: boolean } = {}): void {
   const db = openDb(loadConfig().dbPath);
   let problems: Problem[] = [];
-  let out: { set: { subjects: number; retired: number }; state: TrialState; figures: TrialFigures } | null = null;
+  let out: { set: { subjects: number; retired: number }; state: TrialState; figures: TrialFigures } | { set: { subjects: number; retired: number }; state: null; figures: null } | null = null;
+  // A re-proposal set without a trial replaces the set list too, so its replacement
+  // can break the list rules the same way and is refused by the same name.
+  const setWithout = () => {
+    let set: { subjects: number; retired: number } | null = null;
+    const replaced = refusedReplacement(() => db.transaction(() => {
+      set = setList(db, null, "agent", null);
+    })());
+    if (replaced) problems = replaced;
+    else out = { set: set!, state: null, figures: null };
+  };
   try {
     const setCount = (db.prepare("SELECT COUNT(*) AS n FROM subjects WHERE state = 'set'").get() as { n: number }).n;
     const proposed = (db.prepare("SELECT COUNT(*) AS n FROM subjects WHERE state = 'proposed'").get() as { n: number }).n;
@@ -820,21 +843,22 @@ export function cmdSubjectsSet(opts: { json?: boolean } = {}): void {
     // truer message is that the list is already set. An open re-proposal (FEATURE-013)
     // is set the same way, after its own trial.
     if (rp && !sample) {
-      problems = [{ rule: "no_trial", message: "The new list is set only after its trial; draw it with `pre-kompl subjects trial` first." }];
+      setWithout();
     } else if (rp && sample && trialState(db, sample) === "waiting_for_runs") {
       problems = [{ rule: "trial_not_complete", message: "The trial is not complete; send both runs (or run 1 and `pre-kompl subjects single-run`) first." }];
     } else if (rp && sample) {
       let set: { subjects: number; retired: number } | null = null;
-      db.transaction(() => {
+      const replaced = refusedReplacement(() => db.transaction(() => {
         set = setList(db, sample.id, "agent", null);
-      })();
-      out = { set: set!, state: trialState(db, sample), figures: trialFigures(db, sample.id) };
+      })());
+      if (replaced) problems = replaced;
+      else out = { set: set!, state: trialState(db, sample), figures: trialFigures(db, sample.id) };
     } else if (setCount > 0) {
       problems = [{ rule: "list_is_set", message: "The list is already set; change it through corrections." }];
     } else if (proposed === 0) {
       problems = [{ rule: "no_proposed_list", message: "There is no proposed list yet; store one with `pre-kompl subjects propose` first." }];
     } else if (!sample) {
-      problems = [{ rule: "no_trial", message: "The list is set only after the trial; draw it with `pre-kompl subjects trial` first." }];
+      setWithout();
     } else if (trialState(db, sample) === "waiting_for_runs") {
       problems = [{ rule: "trial_not_complete", message: "The trial is not complete; send both runs (or run 1 and `pre-kompl subjects single-run`) first." }];
     } else {
@@ -848,9 +872,15 @@ export function cmdSubjectsSet(opts: { json?: boolean } = {}): void {
     db.close();
   }
   if (!out) return refuse(problems, opts.json, "the list was not set");
-  const done = out as { set: { subjects: number; retired: number }; state: TrialState; figures: TrialFigures };
+  const done = out as { set: { subjects: number; retired: number }; state: TrialState | null; figures: TrialFigures | null };
   if (opts.json) {
-    console.log(JSON.stringify({ set: true, subjects: done.set.subjects, retired: done.set.retired, trial: { state: done.state, figures: done.figures } }, null, 2));
+    const trial = done.state === null ? null : { state: done.state, figures: done.figures };
+    console.log(JSON.stringify({ set: true, subjects: done.set.subjects, retired: done.set.retired, trial }, null, 2));
+    return;
+  }
+  if (done.figures === null) {
+    console.log(`Set the list: ${done.set.subjects} subjects, without a trial.`);
+    console.log("Next: tag the catalog with `pre-kompl subjects queue --json` and `pre-kompl subjects tag <file>`, then run `pre-kompl subjects consolidate`.");
     return;
   }
   console.log(`Set the list: ${done.set.subjects} subjects (${done.set.retired} retired by the fix round).`);

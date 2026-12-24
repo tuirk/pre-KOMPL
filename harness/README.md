@@ -11,7 +11,7 @@ It is not part of the product:
 Run it from the repository root:
 
 ```bash
-npx tsx --no-warnings harness/known-answer.ts <load|score|silver> ...
+npx tsx --no-warnings harness/known-answer.ts <load|score|stability|silver> ...
 ```
 
 ## Safety rules
@@ -54,7 +54,7 @@ A test catalog is two JSON files. The answer key is kept in its own file, so the
   | `parked` | `partial / parked`, access `broken` |
   | `taken_over` | `partial / taken_over`, access `broken` |
 
-  The three non-ok states are dead pages to the tag checks, so those saves are stored as unsure whatever the agent answers.
+  Since D-025 the three non-ok states no longer make a tag unsure; only thin own text does, so a dead page's tag is checked like any other.
 
 - Extra fields are ignored.
 
@@ -74,7 +74,11 @@ A test catalog is two JSON files. The answer key is kept in its own file, so the
 - Each save id maps to a planted subject's name or to `FITS NOTHING` (any case).
 - Names match regardless of case and spacing.
 - Every catalog save must have an answer, and every answered id must be in the catalog.
-- `notes` is optional and free-form.
+- `notes` is optional and free-form; the scorer never reads it.
+- Key format v2 adds two optional fields, which only the fair score reads:
+  - `granularity`: `{ "rule": "<the rule in words>", "min_subject_saves": 5, "tolerate_clean_splits": true, "declared_merges": [["Subject A", "Subject B"]] }`. The minimum is a whole number of at least 1; each merge is two planted subjects (`unknown_planted_subject` otherwise).
+  - `acceptable_extra_groups`: `[{ "name": "Shopping and deals", "saves": ["s009", "s084"] }]`, fits-nothing saves a run may fairly give a subject of their own. Each save must be FITS NOTHING in the key (`extra_save_not_fits_nothing`).
+  - Wrong types are `bad_shape`. `load` accepts both fields and writes neither into the catalog.
 
 ## `load`
 
@@ -108,7 +112,7 @@ After loading, run the subject chain on the scratch catalog with `PRE_KOMPL_DB` 
 ## `score`
 
 ```bash
-npx tsx --no-warnings harness/known-answer.ts score <catalog.json> <answer-key.json> --db test-fixtures/<name>.db [--agent <label>] [--tokens <n>] [--json]
+npx tsx --no-warnings harness/known-answer.ts score <catalog.json> <answer-key.json> --db test-fixtures/<name>.db [--agent <label>] [--tokens <n> | --transcript <file>] [--started <epoch s> --ended <epoch s>] [--concurrency <n>] [--json]
 ```
 
 The scorer reads the run's stored tag states and writes nothing; redirect its output into `test-fixtures/` to keep it. It refuses these catalogs:
@@ -149,23 +153,82 @@ N is the number of saves in the key.
    - "no other saves";
    - "unsure wrong, no other save wrong";
    - "nothing wrong".
-7. Tokens per 100 saves = round(tokens × 100 / N). `--tokens` is the run's total as the agent reported it; add input and output when it reports them apart. Tokens are a measure, not a pass rule.
+7. Tokens per 100 saves = round(tokens × 100 / N). Give the total with `--tokens`, or give `--transcript` and the last `result` event's usage is summed (input, output, cache read, cache creation) and its `total_cost_usd` becomes `cost_usd`. `tokens.source` says which. Tokens are a measure, not a pass rule.
 
-### The pass line
+Steps 1 to 6 are the strict score. Its fields keep their names at the top level (`right`, `wrong`, `unsure`, `fit_nothing`, `mapping` and the rest); the fair score sits beside it.
 
-The pass line is judged on whole counts:
+### The fair score
+
+The fair score reads the key's v2 fields (see the format above). Each run subject R is described by its sure saves only (stored with that subject): n, the two key values holding most of them (T1, T2, tie by key order, FITS NOTHING last), p1 = T1's share and p12 = the two together. A save stored with a subject or "no subject fits" is fair-right when:
+
+- it is strict-right; or
+- clean split (only with `tolerate_clean_splits`): its key is T1, T1 is planted, p1 ≥ 0.9 and n ≥ the minimum; or
+- declared merge: T1 and T2 are a `declared_merges` pair, p12 ≥ 0.9, and its key is T1 or T2; or
+- acceptable extra: its key is FITS NOTHING, R's T1 is FITS NOTHING with p1 ≥ 0.9 and n ≥ the minimum, and R holds at least 80% of one `acceptable_extra_groups` list. These saves also count as caught.
+
+It counts per save, so one stray save of a declared partner in a pure subject is right too. Fair unsure is strict unsure; fair wrong is N − fair right − unsure. A key without the v2 fields gives fair = strict.
+
+Also reported:
+
+- `shape`: a class per run subject, the first that matches: `fn_extra` (T1 is FITS NOTHING, p1 ≥ 0.5, with `acceptable`), `small` (n < the minimum, 5 when the key states none), `declared_merge` (p1 < 0.9, p12 ≥ 0.9), `undeclared_merge` (T2 planted, p1 < 0.9, at least 3 saves outside T1), `match` (R and T1 map to each other), `clean_child` (p1 ≥ 0.9), `mixed`. `shape_counts` counts all seven.
+- `bcubed_f` (percent) and `vi.over_split` = H(run | key), `vi.over_merge` = H(key | run), in bits. A run subject is a cluster, unsure saves included; no-fit, untagged and fits-nothing saves are singletons in B-cubed and one label in VI.
+- `answers`: every save's answer (a run subject's name, `FITS NOTHING`, or null), which `stability` reads.
+
+### Time
+
+`--started` and `--ended` (epoch seconds, both or neither) and `--concurrency` fill `time`; without any of them it is null. All are whole seconds:
+
+- `wall_s` = ended − started, and `per_100_saves_s` = round(wall × 100 / N);
+- `list_building_s`: start to the first `list_set` change;
+- `tagging_s`: that to the last `tag_batch` change;
+- `after_tagging_s`: that to the end;
+- `concurrency`: as given. A consolidation phase has no action name yet (FEATURE-032), so its re-tags would count as tagging.
+
+More refusals: `tokens_twice`, `bad_tokens`, `bad_time`, `bad_concurrency`, and for `--transcript` `outside_test_folder`, `no_transcript` or `no_result_event` (then use `--tokens`).
+
+### The pass line (v2)
+
+The pass line is judged on whole counts, with the fair figures:
 
 | Line | Met when |
 | --- | --- |
-| `right_85` | right × 100 ≥ 85 × N |
-| `wrong_10` | wrong × 100 ≤ 10 × N |
+| `fair_right_85` | fair right × 100 ≥ 85 × N |
+| `fair_wrong_10` | fair wrong × 100 ≤ 10 × N |
 | `unsure_15` | unsure × 100 ≤ 15 × N |
-| `fit_nothing_half` | there are fit-nothing saves, and caught × 2 ≥ their number |
-| `unsure_2x` | U > 0, N − U > 0, and unsure wrong × (N − U) ≥ 2 × other wrong × U |
+| `fit_nothing_half` | there are fit-nothing saves, and fair caught × 2 ≥ their number |
 
-The `unsure_2x` line is not met with no unsure saves, because unsure then pointed at nothing. It is met when nothing is wrong at all.
+A run passes only when all four lines are met. The strict score is reported beside it (D-024). The unsure lift (`unsure_vs_other.times`) is reported, not a pass rule: one run has too few unsure saves to judge it, so `stability` pools it. The mark applies to the synthetic catalogs only: a silver score is reported, never a pass rule.
 
-A run passes only when all five lines are met. The mark applies to the synthetic catalogs only: a silver score is reported, never a pass rule.
+## `stability`
+
+```bash
+npx tsx --no-warnings harness/known-answer.ts stability test-fixtures/<runs>/*/score.json [--json]
+```
+
+It reads score files from `score --json` and groups them by catalog and agent label without its trailing `-<n>` (`dev-opus-2` is in `dev-opus`). Per group:
+
+- each run's run-subject count, with the spread;
+- the adjusted Rand index (ARI) of every pair of runs, over the saves' answers, with "no subject fits" and untagged as one cluster; the mean, and each run's mean to the others;
+- the medoid: the run with the highest mean ARI to the others (a tie goes to the first label); null for one run;
+- the pooled unsure lift, Σ unsure wrong × Σ other ÷ (Σ other wrong × Σ unsure), only with 20 or more unsure saves;
+- mean tokens, mean wall seconds and mean seconds per 100 saves, over the runs that report them.
+
+It refuses `bad_shape`, `no_answers` (a score file from before FEATURE-031), `no_agent_label` and `different_saves`.
+
+## `run-agent.sh`
+
+```bash
+RUN_CONCURRENCY=<n> sh harness/run-agent.sh <dev|nondev> <opus|sonnet> <label> <out-dir> [--from <run folder>] [--prompt <text>] [--work-root <dir>] [--dry-run]
+```
+
+It runs one agent on a synthetic catalog, in folders of its own. First copy the `catalog-dev` and `catalog-nondev` folders into this checkout's `test-fixtures/f016-scores/`.
+
+- `<out-dir>/<label>/` must be inside `test-fixtures/` and new. It gets `catalog.db` (a new `load`, or with `--from` a copy of that run's catalog files), `home/`, and `bin/pre-kompl`, a wrapper for this checkout's `bin/pre-kompl.js`.
+- The working folder is `<work-root>/<out-dir name>/<label>/work`, with the `pre-kompl-search` skill in `.claude/skills/`. The default work root is `../pre-kompl-agent-runs` beside the repository, so the agent loads no `CLAUDE.md` or `AGENTS.md`; it refuses a work folder that exists or has one of them in it or above it.
+- The environment: `PRE_KOMPL_DB` and `PRE_KOMPL_HOME` point into the run folder; `YOUTUBE_API_KEY`, `GITHUB_TOKEN`, `FIRECRAWL_API_KEY` and `FIRECRAWL_BUDGET` are empty (empty, so `.env` can't fill them); `ANTHROPIC_API_KEY` is unset; the wrapper's folder is first on PATH; HOME stays, for `claude`'s login.
+- It writes `env.txt`, `concurrency.txt` and `command.txt`. A real run then writes `start.txt`, runs `claude -p` with rerun2's prompt and flags (`transcript.jsonl`, `stderr.txt`, `exit.txt`), writes `end.txt`, and scores with every time flag into `score.json`.
+- `--dry-run` stops before `start.txt`: it sets everything up and prints both commands. A real run costs tokens (D-033).
+- It refuses a missing or bad `RUN_CONCURRENCY`, an unknown catalog or model, an out folder outside `test-fixtures/`, an existing label, and a missing catalog pair.
 
 ## `silver`
 

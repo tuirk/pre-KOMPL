@@ -3,31 +3,39 @@
 // without the user: it groups the wishes of no-fit saves by meaning and code adds a
 // subject for each group on enough saves (through the list rules), it re-tags the saves
 // a new subject affects and retries unsure saves (subject-tagging.ts), and each upkeep
-// run retires a subject that was empty at this run and the one before. Every list or
-// tag change is logged and can be undone. No network, no LLM (NFR-1): the agent's
-// grouping arrives as a file, and grouping by meaning is the agent's word.
+// run retires a subject below the keep floor at this sync and the one before and opens a
+// split review when one is due, by the same size rules as consolidation (FEATURE-035).
+// Every list or tag change is logged and can be undone. No network, no LLM (NFR-1): the
+// agent's grouping arrives as a file, and grouping by meaning is the agent's word.
 //
 // Writes: `add` rows and their subjects through `addSubjects`, `retire` rows through
-// FEATURE-006's `applyChanges` (asked_by `run`), and one `meta` key, the upkeep runs.
-// The runs live in `meta` for FEATURE-012's reason: a run record is not an undoable
-// change, and `subjects undo` reverses "the last change".
+// FEATURE-006's `applyChanges` (asked_by `run`), the upkeep runs in `meta`, and a split
+// review through subject-shape.ts. The runs live in `meta` for FEATURE-012's reason: a
+// run record is not an undoable change, and `subjects undo` reverses "the last change".
 import type { DB } from "./db.js";
 import { openDb } from "./db.js";
 import { loadConfig } from "./config.js";
 import { DEFAULT_MIN_SAVES } from "./subject-gather.js";
 import { readInput } from "./subject-sample.js";
 import { norm } from "./subject-list.js";
+import { shortWish } from "./subject-checks.js";
 import { retagOffer, subjectCounts, tagGate } from "./subject-tagging.js";
-import { addSubjects, applyChanges, type NewSubject } from "./subject-corrections.js";
+import { addSubjects, applyChanges, subjectProtection, type NewSubject } from "./subject-corrections.js";
 import { catalogCounts, reproposalFlag } from "./subject-digest.js";
-import { reviewList } from "./subject-import.js";
+import { lastImportAt, reviewList } from "./subject-import.js";
 import { openReproposal } from "./subject-reproposal.js";
 import type { Problem } from "./subject-trial.js";
+import { catalogSaves, sizePolicy, subjectSizes } from "./subject-size.js";
+import { newestListSet, openReview, openSplitReviewIfDue } from "./subject-shape.js";
 
 const RUNS_KEY = "subject_upkeep_runs";
 const RUNS_KEPT = 20;
 
-interface UpkeepRun { run: number; at: string; empty: string[]; retired: string[]; kept: Array<{ id: string; rule: string }> }
+// `empty` is the record's shape before FEATURE-035, read as `small`. A record without
+// `import_at` has no known sync, so the next call counts as a new run, as it did then.
+interface UpkeepRun {
+  run: number; at: string; import_at?: number; small: string[]; empty?: string[]; retired: string[]; kept: Array<{ id: string; rule: string }>;
+}
 
 // ---- shared reads -------------------------------------------------------------------
 
@@ -36,7 +44,7 @@ function readRuns(db: DB): UpkeepRun[] {
   if (!raw) return [];
   try {
     const v = JSON.parse(raw) as { runs?: UpkeepRun[] };
-    return Array.isArray(v.runs) ? v.runs : [];
+    return Array.isArray(v.runs) ? v.runs.map((r) => ({ ...r, small: r.small ?? r.empty ?? [] })) : [];
   } catch {
     // A hand-edited value that is not JSON reads as no runs; the next run writes a clean one.
     return [];
@@ -46,8 +54,10 @@ function readRuns(db: DB): UpkeepRun[] {
 interface WishTag { save: string; title: string | null; wish: string; tag: string; batch: string }
 
 // Live no-fit tags with a wish. A wish a live `add` row already used is left out, so
-// one wish makes one subject; undoing the add gives it back.
-function liveWishes(db: DB): { open: Map<string, WishTag>; used: Map<string, WishTag> } {
+// one wish makes one subject; undoing the add gives it back. A short wish (D-039) stays
+// on its save but is never offered as a subject: this is the one place it leaves the
+// wish flow, so `wishes`, `add-wished` and upkeep's count agree.
+function liveWishes(db: DB): { open: Map<string, WishTag>; used: Map<string, WishTag>; short: Map<string, WishTag> } {
   const usedTags = new Set<string>();
   for (const r of db.prepare("SELECT new_json FROM subject_changes WHERE action = 'add' AND undone_at IS NULL").all() as Array<{ new_json: string }>) {
     for (const w of (JSON.parse(r.new_json).from_wishes ?? []) as Array<{ tag: string }>) usedTags.add(w.tag);
@@ -60,20 +70,12 @@ function liveWishes(db: DB): { open: Map<string, WishTag>; used: Map<string, Wis
     .all() as Array<{ id: string; instance_id: string; wish: string; batch_id: string; title: string | null }>;
   const open = new Map<string, WishTag>();
   const used = new Map<string, WishTag>();
+  const short = new Map<string, WishTag>();
   for (const r of rows) {
     const w = { save: r.instance_id, title: r.title, wish: r.wish, tag: r.id, batch: r.batch_id };
-    (usedTags.has(r.id) ? used : open).set(r.instance_id, w);
+    (shortWish(r.wish) ? short : usedTags.has(r.id) ? used : open).set(r.instance_id, w);
   }
-  return { open, used };
-}
-
-function wholeNumber(flag: string, v: string, min: number): number {
-  const n = /^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN;
-  if (!Number.isSafeInteger(n) || n < min) {
-    console.error(`${flag} must be a whole number of ${min} or more (got "${v}").`);
-    process.exit(1);
-  }
-  return n;
+  return { open, used, short };
 }
 
 function refuse(problems: Problem[], json: boolean | undefined, what: string, key: "shown" | "changed" | "run"): never {
@@ -91,7 +93,7 @@ function reproposalOpen(db: DB): Problem | null {
   return openReproposal(db)
     ? {
         rule: "reproposal_open",
-        message: "A new proposed list is waiting for its trial and set; add subjects after it replaces the list (or put them in its fix round).",
+        message: "A new proposed list is waiting to be set (with or without its trial); add subjects after it replaces the list (or put them in its fix round).",
       }
     : null;
 }
@@ -104,7 +106,9 @@ export function cmdSubjectsWishes(opts: { json?: boolean } = {}): void {
   const db = openDb(loadConfig().dbPath);
   let gate: Problem | null = null;
   let out: { saves: WishTag[]; wishes: Array<{ wish: string; saves: number }>; used: number } | null = null;
+  let floor = 0;
   try {
+    floor = sizePolicy(catalogSaves(db)).floor;
     gate = tagGate(db);
     if (!gate) {
       const { open, used } = liveWishes(db);
@@ -134,7 +138,7 @@ export function cmdSubjectsWishes(opts: { json?: boolean } = {}): void {
   console.log(`Wishes by spelling: ${o.wishes.map((w) => `${w.wish} (${w.saves})`).join(", ") || "none"}`);
   console.log(
     "\nGroup them by meaning and send the groups with `pre-kompl subjects add-wished <file|->`; " +
-      `a group on at least ${DEFAULT_MIN_SAVES} saves (\`--min-saves\`) becomes a subject.`
+      `a group on at least ${floor} saves (the floor for this catalog) becomes a subject.`
   );
 }
 
@@ -175,16 +179,17 @@ function parseGroups(text: string): { groups: RawGroup[]; problems: Problem[] } 
   return { groups, problems };
 }
 
-// `pre-kompl subjects add-wished <file|-> [--min-saves <n>] [--json]`
-// The save checks run on every group first, then the threshold split, then the list
+// `pre-kompl subjects add-wished <file|-> [--json]`
+// The save checks run on every group first, then the floor split, then the list
 // rules on the whole set list plus the new subjects. A group under the threshold is
 // returned, not refused: it waits for more saves with that wish.
-export function cmdSubjectsAddWished(file: string, opts: { minSaves?: string; json?: boolean } = {}): void {
-  const minSaves = opts.minSaves === undefined ? DEFAULT_MIN_SAVES : wholeNumber("--min-saves", opts.minSaves, 1);
+export function cmdSubjectsAddWished(file: string, opts: { json?: boolean } = {}): void {
   const input = parseGroups(readInput(file));
   if (input.problems.length) refuse(input.problems, opts.json, "nothing was added", "changed");
 
   const db = openDb(loadConfig().dbPath);
+  // A new subject meets the same floor as every other (FR-48): no flag lowers it.
+  const minSaves = sizePolicy(catalogSaves(db)).floor;
   let problems: Problem[] = [];
   let out: {
     changed: boolean; batch: string | null; added: Array<{ id: string; name: string; change_id: number; saves: string[] }>;
@@ -195,7 +200,7 @@ export function cmdSubjectsAddWished(file: string, opts: { minSaves?: string; js
     if (gate) {
       problems = [gate];
     } else {
-      const { open, used } = liveWishes(db);
+      const { open, used, short } = liveWishes(db);
       const inGroup = new Map<string, number>();
       input.groups.forEach((g, i) => {
         const pos = `group ${i + 1}${typeof g.name === "string" ? ` "${g.name}"` : ""}`;
@@ -211,7 +216,9 @@ export function cmdSubjectsAddWished(file: string, opts: { minSaves?: string; js
           } else {
             problems.push({
               rule: "not_a_wish",
-              message: `${pos}: ${s} is not a no-fit save with a wish; \`pre-kompl subjects wishes --json\` lists them.`,
+              message:
+                `${pos}: ${s} is not a no-fit save with a wish; \`pre-kompl subjects wishes --json\` lists them.` +
+                (short.has(s) ? ` Its wish "${short.get(s)!.wish}" is under 3 letters: it stays on its save as a tag word and makes no subject.` : ""),
             });
           }
         }
@@ -267,17 +274,22 @@ export function cmdSubjectsAddWished(file: string, opts: { minSaves?: string; js
 
 interface Checklist {
   not_yet_tagged: number; wishes: number; retag_offer: number; retry_limit: number; review_words: number; reproposal_flag: boolean;
+  split_review: { name: string; saves: number } | null;
 }
 
-// `pre-kompl subjects upkeep [--json]`: opens an upkeep run. A set subject empty at this
-// run and at the previous one is retired: no sure tag, no topic-word save and no unsure
-// tag (a subject holding only unsure tags is kept, since retiring would send them back
-// to the queue for a weak reason). A subject added after the previous run was not in
-// its list, so it has this run and the next to gather saves first. A subject whose
-// retirement was undone is never retired by upkeep again: undoing counts as the review.
+// `pre-kompl subjects upkeep [--json]`: opens an upkeep run. A set subject below the
+// keep floor (`sizePolicy`: half the floor, at least 3) at this run and at the previous
+// one is retired; its size counts sure tags, topic-word saves and unsure tags, as
+// consolidation does. A subject added after the previous run was not in its list, so it
+// has this run and the next to gather saves first. A subject whose retirement was undone
+// is never retired by upkeep again: undoing counts as the review. A run is one sync: a
+// second call with no import since the last run retires nothing and records no run, so
+// two calls in one session can't stand for two syncs (FU-055). Then, as consolidation,
+// one split review opens for a subject past the split size.
 interface UpkeepOut {
-  run: number; at: string; retired: Array<{ id: string; name: string; change_id: number }>; kept: Array<{ id: string; name: string; rule: string }>;
-  empty: string[]; retire_skipped: string | null; checklist: Checklist;
+  run: number; at: string; same_sync: boolean; keep_floor: number;
+  retired: Array<{ id: string; name: string; change_id: number }>; kept: Array<{ id: string; name: string; rule: string }>;
+  small: Array<{ id: string; name: string; size: number }>; retire_skipped: string | null; checklist: Checklist;
 }
 
 export function cmdSubjectsUpkeep(opts: { json?: boolean } = {}): void {
@@ -291,28 +303,43 @@ export function cmdSubjectsUpkeep(opts: { json?: boolean } = {}): void {
         const runs = readRuns(db);
         const previous = runs[runs.length - 1] ?? null;
         const now = Date.now();
-        const unsureHeld = new Set(
-          (db.prepare("SELECT DISTINCT subject_id FROM subject_tags WHERE batch_id IS NOT NULL AND outcome = 'unsure' AND subject_id IS NOT NULL").all() as Array<{
-            subject_id: string;
-          }>).map((r) => r.subject_id)
-        );
-        const per = catalogCounts(db).per_subject;
-        const nameOf = new Map(per.map((s) => [s.id, s.name]));
-        const empty = per.filter((s) => s.saves === 0 && !unsureHeld.has(s.id)).map((s) => s.id);
+        const mark = lastImportAt(db);
+        const sameSync = previous !== null && previous.import_at === mark;
+        const counts = catalogCounts(db);
+        const policy = sizePolicy(counts.saves);
+        // Smallest first, so `last_subject` keeps the largest of the small ones, as
+        // consolidation does.
+        const small = subjectSizes(db, counts).filter((s) => s.size < policy.keep_floor);
         const retired: Array<{ id: string; name: string; change_id: number }> = [];
         const kept: Array<{ id: string; name: string; rule: string }> = [];
         let skipped: string | null = null;
-        if (openReproposal(db)) {
+        const proposing = openReproposal(db) !== null;
+        if (proposing) {
           skipped = "a new list is being proposed";
-        } else if (previous) {
-          const wasEmpty = new Set(previous.empty);
+        } else if (previous && !sameSync) {
+          const wasSmall = new Set(previous.small);
           const undoneRetire = db.prepare("SELECT 1 FROM subject_changes WHERE action = 'retire' AND subject_id = ? AND undone_at IS NOT NULL LIMIT 1");
-          let setLeft = per.length;
-          for (const id of empty) {
-            if (!wasEmpty.has(id)) continue;
-            const name = nameOf.get(id) ?? id;
+          let setLeft = counts.per_subject.length;
+          // AC-004: a subject new on the list (from wishes, a split or a re-proposal)
+          // whose offered saves were not re-tagged yet is small only because its saves
+          // were never tried, so it is kept until they are.
+          const pending = new Set<string>();
+          for (const e of retagOffer(db).offer.values()) for (const s of e.new_subjects) pending.add(s.id);
+          for (const { id, name } of small) {
+            if (!wasSmall.has(id)) continue;
             if (undoneRetire.get(id)) {
               kept.push({ id, name, rule: "kept_after_undo" });
+              continue;
+            }
+            // FEATURE-038: a subject whose name, notes, state or groups the user set or
+            // restored is not retired. `applyChanges` would refuse it anyway; the call is
+            // here so FEATURE-035's retirement rule keeps it.
+            if (subjectProtection(db, id)) {
+              kept.push({ id, name, rule: "protected_user_change" });
+              continue;
+            }
+            if (pending.has(id)) {
+              kept.push({ id, name, rule: "retag_pending" });
               continue;
             }
             if (setLeft <= 1) {
@@ -328,15 +355,31 @@ export function cmdSubjectsUpkeep(opts: { json?: boolean } = {}): void {
             }
           }
         }
-        const run = (previous?.run ?? 0) + 1;
-        const at = new Date(now).toISOString();
-        // `empty` is as found at the start, retired ones included, so a retirement
-        // undone later is still seen as empty next run and meets `kept_after_undo`.
-        const record: UpkeepRun = { run, at, empty, retired: retired.map((r) => r.id), kept: kept.map((k) => ({ id: k.id, rule: k.rule })) };
-        db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(RUNS_KEY, JSON.stringify({ runs: [...runs, record].slice(-RUNS_KEPT) }));
+        let run: number;
+        let at: string;
+        if (sameSync) {
+          run = previous!.run;
+          at = previous!.at;
+        } else {
+          run = (previous?.run ?? 0) + 1;
+          at = new Date(now).toISOString();
+          // `small` is as found at the start, retired ones included, so a retirement
+          // undone later is still seen as small next run and meets `kept_after_undo`.
+          const record: UpkeepRun = {
+            run, at, import_at: mark, small: small.map((s) => s.id), retired: retired.map((r) => r.id), kept: kept.map((k) => ({ id: k.id, rule: k.rule })),
+          };
+          db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(RUNS_KEY, JSON.stringify({ runs: [...runs, record].slice(-RUNS_KEPT) }));
+        }
+        // Sizes after this run's retirements. No review opens under an open re-proposal,
+        // for the same reason no subject retires: the new list replaces this one. One
+        // already open is still shown, since it holds the digest.
+        const review = proposing
+          ? openReview(db)
+          : openSplitReviewIfDue(db, policy, subjectSizes(db), newestListSet(db)?.id ?? null, now) ?? openReview(db);
         const offer = retagOffer(db);
         out = {
-          run, at, retired, kept, empty, retire_skipped: skipped,
+          run, at, same_sync: sameSync, keep_floor: policy.keep_floor, retired, kept,
+          small: small.map((s) => ({ id: s.id, name: s.name, size: s.size })), retire_skipped: skipped,
           checklist: {
             not_yet_tagged: subjectCounts(db).not_yet_tagged,
             wishes: liveWishes(db).open.size,
@@ -344,6 +387,7 @@ export function cmdSubjectsUpkeep(opts: { json?: boolean } = {}): void {
             retry_limit: offer.retry_limit,
             review_words: reviewList(db, DEFAULT_MIN_SAVES).words,
             reproposal_flag: reproposalFlag(db).set,
+            split_review: review ? { name: review.name, saves: review.saves } : null,
           },
         };
       })();
@@ -359,10 +403,13 @@ export function cmdSubjectsUpkeep(opts: { json?: boolean } = {}): void {
     return;
   }
   const c = o.checklist;
-  console.log(`Upkeep run ${o.run} (${o.at})`);
-  console.log(`Empty subjects: ${o.empty.length}`);
-  if (o.retire_skipped) console.log(`Retirement skipped: ${o.retire_skipped}.`);
-  for (const r of o.retired) console.log(`  Retired "${r.name}" (${r.id}), empty at this run and the one before; change #${r.change_id}, undo with \`pre-kompl subjects undo\`.`);
+  if (o.same_sync) console.log(`Upkeep run ${o.run} again: no import since ${o.at}, so retirement is judged once per sync.`);
+  else console.log(`Upkeep run ${o.run} (${o.at})`);
+  console.log(`Below the keep floor (${o.keep_floor} saves): ${o.small.map((s) => `${s.name} (${s.size})`).join(", ") || "none"}`);
+  if (o.retire_skipped) console.log(`Retirement and the split review skipped: ${o.retire_skipped}.`);
+  for (const r of o.retired) {
+    console.log(`  Retired "${r.name}" (${r.id}), below the keep floor at this run and the one before; change #${r.change_id}, undo with \`pre-kompl subjects undo\`.`);
+  }
   for (const k of o.kept) console.log(`  Kept "${k.name}" (${k.id}): ${k.rule}`);
   console.log("\nChecklist:");
   console.log(`  Not yet tagged:        ${c.not_yet_tagged}`);
@@ -370,13 +417,21 @@ export function cmdSubjectsUpkeep(opts: { json?: boolean } = {}): void {
   console.log(`  Offered for re-tag:    ${c.retag_offer} (${c.retry_limit} unsure saves stay unsure after 2 retries)`);
   console.log(`  Topic words to review: ${c.review_words}`);
   console.log(`  New list requested:    ${c.reproposal_flag ? "yes" : "no"}`);
+  console.log(c.split_review ? `  Split review open:     "${c.split_review.name}" (${c.split_review.saves} saves)` : "  Split review:          none");
   console.log("\nSteps, in order:");
   console.log("  1. Tag the queue: `pre-kompl subjects queue --json`, then `pre-kompl subjects tag <file>`.");
   console.log("  2. Group the wishes by meaning: `pre-kompl subjects wishes --json`, then `pre-kompl subjects add-wished <file>`.");
   console.log("  3. Re-tag: `pre-kompl subjects queue --retag --json`, then `pre-kompl subjects tag <file> --retag`.");
   console.log(
-    "  4. When a new list is requested: one new proposal with `pre-kompl subjects propose <file>` " +
-      "(inputs: `subjects new-words --json`, `subjects wishes --json`, `subjects counts --json`), then `subjects trial`, the trial runs, at most one fix round and `subjects set`."
+    "  4. When a new list is requested: start it with `pre-kompl subjects sample --redraw --json` and the new sample's summaries, " +
+      "then one new proposal with `pre-kompl subjects propose <file>` " +
+      "(inputs: `subjects new-words --json`, `subjects wishes --json`, `subjects counts --json`), then `subjects set` (the trial is optional)."
   );
-  console.log("  5. End the run with `pre-kompl subjects digest --write`.");
+  if (c.split_review) {
+    console.log(
+      "  5. Answer the split review: split it by meaning with `pre-kompl subjects change <file>`, " +
+        'or keep it with `pre-kompl subjects consolidate --keep "<reason>"`.'
+    );
+  }
+  console.log(`  ${c.split_review ? 6 : 5}. End the run with \`pre-kompl subjects digest --write\`.`);
 }

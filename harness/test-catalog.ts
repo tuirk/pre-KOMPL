@@ -26,9 +26,9 @@ export const FITS_NOTHING = "FITS NOTHING";
 
 export interface Problem { rule: string; message: string }
 
-// FU-016: the harness is the first writer of `parked` and `taken_over`. All three
-// non-ok states are DEAD_PAGE_REASONS in src/subject-checks.ts, so the thin-evidence
-// rule makes them unsure, and partial always carries its reason.
+// FU-016: the harness is the first writer of `parked` and `taken_over`. The link
+// states still load, with partial always carrying its reason, but since D-025 they
+// no longer make a tag unsure; only thin own text does.
 const LINK_STATES = {
   ok: { ingest_status: "ok", partial_reason: null, access_status: "live" },
   dead: { ingest_status: "partial", partial_reason: "dead_link", access_status: "broken" },
@@ -49,11 +49,23 @@ export interface TestSave {
 
 export interface KeySubject { name: string; for: string; not_for: string }
 
+// Answer key v2 (FEATURE-031): how coarse or fine a fair list may be. The scorer reads
+// only these fields, never the free-form notes.
+export interface Granularity {
+  rule: string;
+  min_subject_saves: number;
+  tolerate_clean_splits: boolean;
+  declared_merges: Array<[string, string]>;
+}
+export interface ExtraGroup { name: string; saves: string[] }
+
 export interface AnswerKey {
   writer_model: string;
   subjects: KeySubject[];
   saves: Record<string, string>;
   notes?: unknown;
+  granularity?: Granularity | null;
+  acceptable_extra_groups?: ExtraGroup[];
 }
 
 // A save with its address resolved the way ingest would, and its key value in the
@@ -186,7 +198,11 @@ export function readTestCatalog(
           keySaves[id] = v;
         }
       }
-      key = { writer_model: typeof k.writer_model === "string" ? k.writer_model : "", subjects, saves: keySaves, notes: k.notes };
+      key = {
+        writer_model: typeof k.writer_model === "string" ? k.writer_model : "", subjects, saves: keySaves, notes: k.notes,
+        granularity: readGranularity(k.granularity, plantedByNorm, problems),
+        acceptable_extra_groups: readExtraGroups(k.acceptable_extra_groups, keySaves, problems),
+      };
     }
   }
 
@@ -267,6 +283,56 @@ export function readTestCatalog(
     }
   }
   return { saves, key, problems };
+}
+
+// A key without granularity tolerates nothing, so its fair score is its strict score.
+function readGranularity(raw: unknown, plantedByNorm: Map<string, string>, problems: Problem[]): Granularity | null {
+  if (raw === undefined || raw === null) return null;
+  const bad = (m: string) => problems.push({ rule: "bad_shape", message: `The answer key's granularity ${m}` });
+  if (typeof raw !== "object" || Array.isArray(raw)) return bad("must be an object."), null;
+  const g = raw as Record<string, unknown>;
+  if (!Number.isSafeInteger(g.min_subject_saves) || (g.min_subject_saves as number) < 1) bad("min_subject_saves must be a whole number of at least 1.");
+  if (g.tolerate_clean_splits !== undefined && typeof g.tolerate_clean_splits !== "boolean") bad("tolerate_clean_splits must be true or false.");
+  if (g.rule !== undefined && typeof g.rule !== "string") bad("rule must be a string.");
+  const pairs: Array<[string, string]> = [];
+  if (g.declared_merges !== undefined && !Array.isArray(g.declared_merges)) bad("declared_merges must be an array of two-name arrays.");
+  for (const p of Array.isArray(g.declared_merges) ? g.declared_merges : []) {
+    if (!Array.isArray(p) || p.length !== 2 || p.some((n) => typeof n !== "string")) {
+      bad(`declared_merges entry ${JSON.stringify(p)} must be two subject names.`);
+      continue;
+    }
+    const known = (p as string[]).map((n) => plantedByNorm.get(norm(n)));
+    (p as string[]).forEach((n, i) => {
+      if (!known[i]) problems.push({ rule: "unknown_planted_subject", message: `The answer key's declared merge names "${n}", which is not one of the key's subjects.` });
+    });
+    if (known[0] && known[1]) pairs.push([known[0], known[1]]);
+  }
+  return {
+    rule: typeof g.rule === "string" ? g.rule : "",
+    min_subject_saves: Number.isSafeInteger(g.min_subject_saves) ? (g.min_subject_saves as number) : 1,
+    tolerate_clean_splits: g.tolerate_clean_splits === true,
+    declared_merges: pairs,
+  };
+}
+
+// An extra group names fits-nothing saves a run may fairly group under a subject of its
+// own; a planted save in one would let a run's mistake count as right.
+function readExtraGroups(raw: unknown, keySaves: Record<string, string>, problems: Problem[]): ExtraGroup[] {
+  if (raw === undefined || raw === null) return [];
+  const bad = (m: string) => problems.push({ rule: "bad_shape", message: `The answer key's acceptable_extra_groups ${m}` });
+  if (!Array.isArray(raw)) return bad("must be an array of { name, saves }."), [];
+  const groups: ExtraGroup[] = [];
+  raw.forEach((x: unknown, i: number) => {
+    const o = x as Record<string, unknown>;
+    if (!o || typeof o !== "object" || typeof o.name !== "string" || o.name.trim() === "") return bad(`entry ${i + 1} has no name.`);
+    if (!Array.isArray(o.saves) || o.saves.length === 0 || o.saves.some((s) => typeof s !== "string")) return bad(`group "${o.name}" needs a non-empty saves array of save ids.`);
+    for (const s of o.saves as string[]) {
+      if (!(s in keySaves)) bad(`group "${o.name}" names ${s}, which the key does not answer.`);
+      else if (!isNF(keySaves[s])) problems.push({ rule: "extra_save_not_fits_nothing", message: `Group "${o.name}" names ${s}, but the key answers it "${keySaves[s]}", not FITS NOTHING.` });
+    }
+    groups.push({ name: o.name, saves: [...(o.saves as string[])] });
+  });
+  return groups;
 }
 
 // A save whose key line was already refused (wrong type, unknown subject) has one

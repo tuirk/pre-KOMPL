@@ -255,6 +255,14 @@ export interface Replaced {
   kept_user_changes: string[];
 }
 
+// Thrown by `replaceList` so better-sqlite3 rolls the whole set back (a trial run's tags
+// included); the trial commands catch it and refuse by name (FU-043).
+export class ReplacementRefused extends Error {
+  constructor(readonly problems: Problem[]) {
+    super("replacement refused");
+  }
+}
+
 // Inside `setList`'s transaction. A user change logged after the `reproposal` row wins:
 // its subject is not dropped, its name or note is not overwritten, and its group does
 // not move. Any list-rule problem left at the end throws, so the whole set rolls back.
@@ -277,15 +285,27 @@ export function replaceList(db: DB, rp: OpenReproposal, now: number): Replaced {
     .filter((id) => !["state", "name", "for", "not_for"].some((k) => userWins(`${k}:${id}`)));
 
   // Topic groups, by gather key: same holder keeps the row, another staged holder takes
-  // it over, no holder deletes it; a staged key with no stored row is inserted.
-  const holder = holders(staged);
+  // it over, no holder deletes it; a staged key with no stored row is inserted. Only a
+  // staged subject that will be set holds a key: a kept one the user retired or merged
+  // while the list waited gets no group (FU-054).
+  const staying = staged.filter((s) => !s.kept || rows.get(s.id)?.state === "set");
+  const holder = holders(staying);
+  const stays = new Set(staying.map((s) => s.id));
+  // Keys the staged list gave to such an excluded subject. Reviewer run 01 finding 1:
+  // without them a group moved to a subject the user then retired was deleted, and its
+  // current holder, still on the list, lost the group's topic saves.
+  const excludedKeys = holders(staged.filter((s) => s.kept && rows.get(s.id)?.state !== "set"));
+  // A set subject the staged list left out but a user change kept: the user's change
+  // kept the subject, so its groups stay with it, wherever the staged list put the key.
+  const userKept = new Set(setRows(db).filter((r) => !ids.has(r.id) && !dropped.includes(r.id)).map((r) => r.id));
   const groups: Replaced["groups"] = { kept: [], moved: [], deleted: [], inserted: [] };
   const handled = new Set<string>();
   const words = db.prepare("SELECT variant FROM topic_group_variants WHERE group_id = ? ORDER BY variant");
   for (const g of storedGroups(db, topics)) {
     if (g.key !== null) handled.add(g.key);
     const to = g.key === null ? null : holder.get(g.key) ?? null;
-    if (to === g.subject_id || userWins(`owner:${g.id}`)) {
+    const heldOn = to === null && g.key !== null && excludedKeys.has(g.key) && stays.has(g.subject_id);
+    if (to === g.subject_id || userKept.has(g.subject_id) || heldOn || userWins(`owner:${g.id}`)) {
       groups.kept.push(g.id);
     } else if (to !== null) {
       db.prepare("UPDATE topic_groups SET subject_id = ?, updated_at = ? WHERE id = ?").run(to, now, g.id);
@@ -346,7 +366,14 @@ export function replaceList(db: DB, rp: OpenReproposal, now: number): Replaced {
 
   const problems = listProblems(db, topics);
   if (problems.length) {
-    throw new Error(`The new list breaks the list rules after the replacement, so nothing was set: ${problems.map((p) => `${p.rule}: ${p.message}`).join("; ")}`);
+    throw new ReplacementRefused(
+      problems.map((p) => ({
+        rule: "replacement_breaks_rules",
+        message:
+          `Replacing the list would break the list rule ${p.rule}: ${p.message} Nothing was set, and the set list stays in use. ` +
+          "A change made while the new list waited is the likely cause; `pre-kompl subjects log` shows it.",
+      }))
+    );
   }
   return {
     kept, new: fresh, dropped, old, tags_returned: tagsReturned, groups, kept_user_changes: [...keptUser],

@@ -55,6 +55,7 @@ Accepted misfiles:
 - A product's docs or blog page whose JSON-LD says only SoftwareApplication is filed as `tool`, and a page labelled ProfilePage is `profile` even where its address says docs or blog: labels come before address shape.
 - A page that wrongly labels itself ScholarlyArticle is filed as `paper`.
 - A page labelled only `Article` keeps its address kind (often `webpage`), even when it is a blog post or a news story.
+- A self-hosted Forem blog files as `forum-post`.
 - A dead page's labels count like any other page's: the label step does not read the save's status, which keeps ingest and re-sort in agreement.
 
 ## What changed at ingest

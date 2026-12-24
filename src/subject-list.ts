@@ -13,11 +13,7 @@ import { findBuildSample, readInput, summaryCounts } from "./subject-sample.js";
 import { findTrialSample, trialState } from "./subject-trial.js";
 import { clearReproposalFlag, reproposalFlag } from "./subject-digest.js";
 import { openReproposal, storeReproposal, storeReproposalFixRound } from "./subject-reproposal.js";
-
-// Method v3 step 2 aims at about 20 to 60 subjects. "About" in the AC makes this a
-// warning, not a rule: a list outside the band is stored and the agent is told.
-export const LIST_SIZE_MIN = 20;
-export const LIST_SIZE_MAX = 60;
+import { catalogSaves, sizePolicy, type SizePolicy } from "./subject-size.js";
 
 // Rule ids are stable strings: the agent and the skill (FEATURE-014) read them.
 export interface ListProblem { rule: string; message: string }
@@ -32,6 +28,37 @@ export interface TopicIndex {
 // the match that keeps a subject's identifier across proposals.
 export function norm(s: string): string {
   return s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+// D-027: a catch-all name ("Misc", "Other links", "Personal admin") is the easy way
+// out of choosing what the saves are about. A name is refused when every word is
+// catch-all or weak, or when it ends in a catch-all word ("Machine learning misc").
+// A catch-all word elsewhere is part of a real interest ("General relativity",
+// "Random forests"), so it passes. Kept outside
+// checkListRules, which also re-checks stored lists (listProblems), so a list the
+// user named stays usable; the callers skip it when the user asked (FU-051).
+export const ALWAYS_GENERIC_WORDS = new Set([
+  "misc", "miscellaneous", "other", "others", "general", "generic", "various", "assorted", "uncategorized",
+  "uncategorised", "unsorted", "random", "stuff", "things", "leftovers", "everything", "etc",
+]);
+export const WEAK_NAME_WORDS = new Set([
+  "personal", "admin", "administration", "errands", "life", "lifestyle", "reference", "resources", "links",
+  "interests", "hobbies", "topics", "more", "everyday", "daily", "notes", "bookmarks", "saved", "saves", "reading",
+  "useful", "tools", "info", "information", "list", "stuff",
+]);
+
+export function genericNameProblem(name: string, where: string): ListProblem | null {
+  const words = norm(name).split(/[^\p{L}\p{N}]+/u).filter((w) => w && w !== "and");
+  const last = words[words.length - 1];
+  let reason: string;
+  if (last !== undefined && ALWAYS_GENERIC_WORDS.has(last)) reason = `"${last}"`;
+  else if (words.length > 0 && words.every((w) => ALWAYS_GENERIC_WORDS.has(w) || WEAK_NAME_WORDS.has(w)))
+    reason = `every word is catch-all or weak: ${words.join(", ")}`;
+  else return null;
+  return {
+    rule: "generic_name",
+    message: `${where}: "${name}" is a catch-all name (${reason}); name what the saves are about: "Household budgeting" passes, "Household stuff" does not.`,
+  };
 }
 
 // Threshold 1 puts every topic word in a group, so a word below the gather's
@@ -195,7 +222,19 @@ export function checkListRules(input: unknown, topics: TopicIndex): { subjects: 
 }
 
 interface StoreResult {
-  stored: true; subjects: number; kept: number; new: number; dropped: number; retired: number; fix_round: boolean; warnings: string[];
+  stored: true; subjects: number; kept: number; new: number; dropped: number; retired: number; fix_round: boolean; warnings: string[]; size?: SizePolicy;
+}
+
+// The band comes from the catalog's size (D-020), not a fixed 20 to 60. A list outside
+// it is still stored: the band is an aim, and consolidation after tagging fixes the
+// shape where the evidence is (method plan 2.3).
+function outsideBand(n: number, p: SizePolicy): boolean {
+  return n < p.band.low || n > p.band.high;
+}
+
+export function bandLine(n: number, p: SizePolicy): string {
+  const line = `${n} subjects; for ${p.saves} saves the method aims at ${p.band.low} to ${p.band.high} subjects (each subject at least ${p.floor} saves). The list is stored.`;
+  return outsideBand(n, p) ? `Warning: ${line}` : line;
 }
 
 type ListSnapshot = Array<{ id: string; name: string; for: string | null; not_for: string | null; topic_groups: string[] }>;
@@ -304,11 +343,8 @@ function storeProposal(db: DB, subjects: ProposedSubject[], topics: TopicIndex, 
   })();
 
   const n = subjects.length;
-  const warnings: string[] = [];
-  if (n < LIST_SIZE_MIN || n > LIST_SIZE_MAX) {
-    warnings.push(`Warning: ${n} subjects; the method aims at about ${LIST_SIZE_MIN} to ${LIST_SIZE_MAX}. The list is stored.`);
-  }
-  return { stored: true, subjects: n, kept, new: n - kept, dropped, retired, fix_round: fixRound !== undefined, warnings };
+  const res: StoreResult = { stored: true, subjects: n, kept, new: n - kept, dropped, retired, fix_round: fixRound !== undefined, warnings: [] };
+  return withSizeWarning(res, sizePolicy(catalogSaves(db)));
 }
 
 function parseAndCheck(db: DB, text: string): { subjects: ProposedSubject[]; topics: TopicIndex; problems: ListProblem[] } {
@@ -320,15 +356,46 @@ function parseAndCheck(db: DB, text: string): { subjects: ProposedSubject[]; top
     return { subjects: [], topics, problems: [{ rule: "bad_shape", message: `The file is not valid JSON: ${(e as Error).message}` }] };
   }
   const checked = checkListRules(parsed, topics);
+  // A name already on the set list is kept, not written: a re-proposal must not
+  // force a rename of a subject the user named. Before a list is set, every name
+  // is checked.
+  const setNames = new Set(
+    (db.prepare("SELECT name FROM subjects WHERE state = 'set'").all() as { name: string }[]).map((r) => norm(r.name))
+  );
+  for (const s of checked.subjects) {
+    if (setNames.has(norm(s.name))) continue;
+    const g = genericNameProblem(s.name, "the proposed list");
+    if (g) checked.problems.push(g);
+  }
   return { subjects: checked.subjects, topics, problems: checked.problems };
 }
 
-function withSizeWarning<T extends { subjects: number; warnings: string[] }>(r: T): T {
-  const n = r.subjects;
-  if (n < LIST_SIZE_MIN || n > LIST_SIZE_MAX) {
-    r.warnings.push(`Warning: ${n} subjects; the method aims at about ${LIST_SIZE_MIN} to ${LIST_SIZE_MAX}. The list is stored.`);
+function withSizeWarning<T extends { subjects: number; warnings: string[] }>(r: T, policy: SizePolicy): T & { size: SizePolicy } {
+  if (outsideBand(r.subjects, policy)) r.warnings.push(bandLine(r.subjects, policy));
+  return { ...r, size: policy };
+}
+
+// D-031 (method-v4-plan 5.4): in the known-answer runs the agent split one planted
+// interest into two subjects whose "not for" notes exclude each other in about 8 cases;
+// this word match catches about 6 of them. Advice only, never a refusal: the list is
+// stored, and the agent judges whether the two are one interest.
+export function mutualNotForWarnings(subjects: ProposedSubject[]): string[] {
+  const words = (s: string) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 0);
+  const nameWords = subjects.map((s) => words(s.name).filter((w) => w.length >= 3));
+  const noteTokens = subjects.map((s) => new Set(words(s.not_for)));
+  // A note names a subject when every word of its name is there, or its plain plural.
+  const names = (note: Set<string>, name: string[]) => name.length > 0 && name.every((w) => note.has(w) || note.has(`${w}s`));
+  const out: string[] = [];
+  for (let i = 0; i < subjects.length; i++) {
+    for (let j = i + 1; j < subjects.length; j++) {
+      if (names(noteTokens[i], nameWords[j]) && names(noteTokens[j], nameWords[i])) {
+        out.push(
+          `Warning (mutual_not_for): "${subjects[i].name}" and "${subjects[j].name}" each exclude the other; if their saves are one interest, merge them. The list is stored.`
+        );
+      }
+    }
   }
-  return r;
+  return out;
 }
 
 // `pre-kompl subjects propose <file|-> [--json]`
@@ -361,7 +428,7 @@ export function cmdSubjectsPropose(file: string, opts: { json?: boolean } = {}):
       if (rp && !rp.trial) {
         problems = [{
           rule: "reproposal_waiting",
-          message: "A new proposed list is already waiting; draw its trial with `pre-kompl subjects trial`.",
+          message: "A new proposed list is already waiting; set it with `pre-kompl subjects set`, or draw its trial with `pre-kompl subjects trial`.",
         }];
       } else if (rp && state === "waiting_for_runs") {
         problems = [{
@@ -374,7 +441,7 @@ export function cmdSubjectsPropose(file: string, opts: { json?: boolean } = {}):
         problems = [{
           rule: "list_is_set",
           message:
-            "The trial has set the list; change it through corrections. A new list is proposed only when `pre-kompl subjects counts` has requested one.",
+            "The list is set; change it through corrections. A new list is proposed only when `pre-kompl subjects counts` has requested one.",
         }];
       } else {
         const checked = parseAndCheck(db, text);
@@ -383,8 +450,10 @@ export function cmdSubjectsPropose(file: string, opts: { json?: boolean } = {}):
           const res = rp
             ? storeReproposalFixRound(db, rp, checked.subjects, checked.topics)
             : storeReproposal(db, checked.subjects, checked.topics);
-          if (res.ok) result = withSizeWarning(res.value);
-          else problems = res.problems;
+          if (res.ok) {
+            result = withSizeWarning(res.value, sizePolicy(catalogSaves(db)));
+            result.warnings.push(...mutualNotForWarnings(checked.subjects));
+          } else problems = res.problems;
         }
       }
     } else if (trial && trialState(db, trial) === "waiting_for_runs") {
@@ -400,6 +469,7 @@ export function cmdSubjectsPropose(file: string, opts: { json?: boolean } = {}):
       if (problems.length === 0) {
         // Only fix_round_allowed reaches here with a trial (the gates above).
         result = storeProposal(db, checked.subjects, checked.topics, trial ? { trialSampleId: trial.id } : undefined);
+        result.warnings.push(...mutualNotForWarnings(checked.subjects));
       }
     }
   } finally {
@@ -427,11 +497,13 @@ export function cmdSubjectsPropose(file: string, opts: { json?: boolean } = {}):
     `Stored ${result.subjects} proposed subjects: ${result.kept} kept their identifiers, ${result.new} new, ${dropped}${retired}.`
   );
   for (const w of result.warnings) console.log(w);
+  // Inside the band the line is no warning, but the agent still learns the aim.
+  if (result.size && !outsideBand(result.subjects, result.size)) console.log(bandLine(result.subjects, result.size));
   if (result.fix_round) console.log("This was the trial's one fix round; set the list with `pre-kompl subjects set`.");
   if (reproposal) {
     console.log(
       "The set list stays in use until the new list is set" +
-        (result.fix_round ? "." : "; draw the new list's trial with `pre-kompl subjects trial`.")
+        (result.fix_round ? "." : "; set it with `pre-kompl subjects set`, or draw its trial with `pre-kompl subjects trial`.")
     );
   }
 }

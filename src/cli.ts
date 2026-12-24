@@ -4,12 +4,13 @@ import { cmdIngest, cmdStatus, cmdErrors, cmdPartials, cmdReclassify, cmdSearch,
 import { installSkill } from "./skill-install.js";
 import { cmdKinds } from "./kinds.js";
 import { cmdSubjectsGather } from "./subject-gather.js";
-import { cmdSubjectsSample, cmdSubjectsSummaries } from "./subject-sample.js";
+import { cmdSubjectsSample, cmdSubjectsSummaries, cmdSubjectsTitles } from "./subject-sample.js";
 import { cmdSubjectsPropose, cmdSubjectsList } from "./subject-list.js";
 import { cmdSubjectsTrial, cmdSubjectsTrialTags, cmdSubjectsSingleRun, cmdSubjectsSet } from "./subject-trial.js";
 import { cmdSubjectsQueue, cmdSubjectsTag, cmdSubjectsUndoBatch, cmdSubjectsReview } from "./subject-tagging.js";
 import { cmdSubjectsChange, cmdSubjectsLog, cmdSubjectsUndo } from "./subject-corrections.js";
 import { cmdSubjectsCounts, cmdSubjectsDigest } from "./subject-digest.js";
+import { cmdSubjectsConsolidate } from "./subject-shape.js";
 import { cmdSubjectsNewWords } from "./subject-import.js";
 import { cmdSubjectsAddWished, cmdSubjectsUpkeep, cmdSubjectsWishes } from "./subject-upkeep.js";
 
@@ -98,6 +99,16 @@ subjects
   });
 
 subjects
+  .command("titles")
+  .description("Print every save's title, site and last folder, one short line each in folder order, for reading the whole catalog before proposing a list; no network call")
+  // No commander default, so the code owns the default.
+  .option("--limit <n>", "at most this many lines (default 2500)")
+  .option("--json", "output the view as JSON")
+  .action((opts) => {
+    cmdSubjectsTitles(opts);
+  });
+
+subjects
   .command("propose <file>")
   .description("Check a proposed subject list against the list rules and store it as proposed, from a JSON file or - for stdin")
   .option("--json", "output the result as JSON")
@@ -140,8 +151,7 @@ subjects
   .description("Store one trial run's tags from a JSON file or - for stdin; code checks each quote and the thin-evidence rule")
   .option("--min-own-text <n>", "a save with fewer letters and digits of its own text is unsure (default 15)")
   .option("--min-agreement <pct>", "the runs must agree on at least this share of saves (default 80)")
-  .option("--max-no-fit <pct>", "at most this share of tags may be \"no subject fits\" (default 20)")
-  .option("--max-share <pct>", "no subject may hold more than this share of tags (default a third)")
+  .option("--max-no-fit <pct>", "at most this share of tags may be \"no subject fits\" (default 40)")
   .option("--json", "output the result as JSON")
   .action((file: string, opts) => {
     cmdSubjectsTrialTags(file, opts);
@@ -151,8 +161,7 @@ subjects
   .command("single-run")
   .description("Record that the second run could not start in a fresh context; the trial completes on run 1 alone")
   .option("--min-agreement <pct>", "not tested on a single run; accepted for symmetry")
-  .option("--max-no-fit <pct>", "at most this share of tags may be \"no subject fits\" (default 20)")
-  .option("--max-share <pct>", "no subject may hold more than this share of tags (default a third)")
+  .option("--max-no-fit <pct>", "at most this share of tags may be \"no subject fits\" (default 40)")
   .option("--json", "output the result as JSON")
   .action((opts) => {
     cmdSubjectsSingleRun(opts);
@@ -160,7 +169,7 @@ subjects
 
 subjects
   .command("set")
-  .description("Set the proposed list after a complete trial: after its fix round, or keeping the list as it is")
+  .description("Set the proposed list (the trial is optional; after a drawn trial, once it is complete)")
   .option("--json", "output the result as JSON")
   .action((opts) => {
     cmdSubjectsSet(opts);
@@ -234,14 +243,14 @@ subjects
     cmdSubjectsUndo(opts);
   });
 
-// FEATURE-012: whole-catalog counts and the run digest. The level flags have no
-// commander defaults (FR-28). `--max-share` here is a share of all saves (default a
-// quarter), not the trial's share of trial tags (default a third).
+// FEATURE-012: whole-catalog counts and the run digest. FEATURE-035: the request for a
+// new list follows the size rules' band and the catalog's growth, so no flag sets a
+// level (D-030, FR-48).
 subjects
   .command("counts")
-  .description("Show whole-catalog subject counts; after tagging, records a request for a new list at the next sync when a level is crossed")
-  .option("--max-share <pct>", "the largest subject may hold at most this share of all saves (default a quarter; not the trial's --max-share)")
-  .option("--max-near-empty <pct>", "subjects with 0 or 1 save may be at most this share of the set list (default a quarter)")
+  .description(
+    "Show whole-catalog subject counts; after tagging, records a request for a new list at the next sync when the subject count is outside the band at two judged syncs, or the catalog has doubled since the list was set"
+  )
   .option("--json", "output the counts as JSON")
   .action((opts) => {
     cmdSubjectsCounts(opts);
@@ -252,14 +261,23 @@ subjects
   .description("With --write, write the end-of-run digest of plain facts (judging the next-sync request as counts does); without, print the latest digest")
   .option("--write", "work out, store and print a new digest")
   .option("--tokens <n>", "the tokens the agent reports for this run (only with --write)")
-  .option("--max-share <pct>", "as for counts: a share of all saves (default a quarter)")
-  .option("--max-near-empty <pct>", "as for counts (default a quarter)")
   .option("--json", "output the digest as JSON")
   .action((opts) => {
     cmdSubjectsDigest(opts);
   });
 
-// FEATURE-013: the upkeep run after each sync. `--min-saves` has no commander default.
+// FEATURE-032: the round after the first full tagging under a newly set list. No flag
+// sets a size value (FR-48); `--keep` is a decision, not a value.
+subjects
+  .command("consolidate")
+  .description("After tagging, retire subjects below the catalog's floor (logged, undoable) and open one split review for an outsized subject; the digest waits for this round")
+  .option("--keep <reason>", "close the open split review by keeping the subject, with a reason of at least 20 characters")
+  .option("--json", "output the result as JSON")
+  .action((opts) => {
+    cmdSubjectsConsolidate(opts);
+  });
+
+// FEATURE-013: the upkeep run after each sync. No flag sets the floor (FR-48).
 subjects
   .command("wishes")
   .description("Show the wished-for subjects of no-fit saves not yet used by a new subject, with a tally by spelling; reads only")
@@ -270,8 +288,7 @@ subjects
 
 subjects
   .command("add-wished <file>")
-  .description("Add a set subject for each group of wishes on enough saves, from a JSON file or - for stdin; checked against the list rules, logged and undoable")
-  .option("--min-saves <n>", "a group must hold at least this many saves (default 3)")
+  .description("Add a set subject for each group of wishes on at least the catalog's floor of saves, from a JSON file or - for stdin; checked against the list rules, logged and undoable")
   .option("--json", "output the result as JSON")
   .action((file: string, opts) => {
     cmdSubjectsAddWished(file, opts);
@@ -279,7 +296,7 @@ subjects
 
 subjects
   .command("upkeep")
-  .description("Open an upkeep run: retire subjects empty at this run and the one before, and print the run's checklist and steps")
+  .description("Open an upkeep run: retire subjects below the keep floor at this sync and the one before, open a split review when one is due, and print the run's checklist and steps")
   .option("--json", "output the run as JSON")
   .action((opts) => {
     cmdSubjectsUpkeep(opts);

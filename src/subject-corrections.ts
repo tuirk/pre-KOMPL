@@ -22,7 +22,7 @@ import type { DB } from "./db.js";
 import { openDb, syncSubjectFts } from "./db.js";
 import { loadConfig } from "./config.js";
 import { readInput } from "./subject-sample.js";
-import { buildTopicIndex, checkListRules, norm, type TopicIndex } from "./subject-list.js";
+import { buildTopicIndex, checkListRules, genericNameProblem, norm, type TopicIndex } from "./subject-list.js";
 import { undoBatch } from "./subject-tagging.js";
 import type { Problem } from "./subject-trial.js";
 
@@ -138,7 +138,8 @@ export function listProblems(db: DB, topics: TopicIndex): Problem[] {
 
 // A fact is `name:<subject>`, `for:<subject>`, `not_for:<subject>`, `state:<subject>`
 // or `owner:<group>` (which subject holds the group). Deliberately strict: any change
-// not asked for by the user that touches a fact a live user row set is refused, not
+// not asked for by the user that touches a fact a live user row set (a correction, or
+// an undo of an agent or run change: FEATURE-038) is refused, not
 // only an exact reversal. FEATURE-013 narrows it with its own decision if upkeep needs.
 export interface UserFact { change_id: number; changed_at: number; action: string }
 
@@ -149,13 +150,39 @@ export function userFacts(db: DB): Map<string, UserFact> {
   const rows = db
     .prepare(
       `SELECT * FROM subject_changes WHERE asked_by = 'user' AND undone_at IS NULL
-       AND action IN ('rename', 'notes', 'retire', 'merge', 'split') ORDER BY id`
+       AND action IN ('rename', 'notes', 'retire', 'merge', 'split', 'undo') ORDER BY id`
     )
     .all() as ChangeRow[];
+  const target = db.prepare("SELECT * FROM subject_changes WHERE id = ?");
   for (const r of rows) {
     const f: UserFact = { change_id: r.id, changed_at: r.changed_at, action: r.action };
     const nu = parse(r.new_json);
     const s = r.subject_id;
+    if (r.action === "undo") {
+      // D-036: what a user undo of an agent or run change restored is the user's, like
+      // a correction, so it marks the facts the undone change touched. A user undo of
+      // the user's own change marks nothing: it means "as if I had not done it", so the
+      // fact is unprotected again, as it was before.
+      const t = target.get(nu.undoes_change_id) as ChangeRow | undefined;
+      if (!t || (t.asked_by !== "agent" && t.asked_by !== "run")) continue;
+      const u: UserFact = { ...f, action: `undo of change #${t.id}, ${t.action}` };
+      const told = parse(t.old_json);
+      const tnu = parse(t.new_json);
+      const ts = t.subject_id;
+      if (t.action === "rename") out.set(`name:${ts}`, u);
+      if (t.action === "notes") for (const k of tnu.fields as string[]) out.set(`${k}:${ts}`, u);
+      if (t.action === "retire") {
+        out.set(`state:${ts}`, u);
+        for (const g of told.groups as LoggedGroup[]) out.set(`owner:${g.id}`, u);
+      }
+      if (t.action === "merge") {
+        out.set(`state:${ts}`, u);
+        for (const g of tnu.groups as string[]) out.set(`owner:${g}`, u);
+      }
+      // The split's own subject was deleted by the undo, so only the groups need a fact.
+      if (t.action === "split") for (const g of tnu.groups as string[]) out.set(`owner:${g}`, u);
+      continue;
+    }
     if (r.action === "rename") out.set(`name:${s}`, f);
     if (r.action === "notes") for (const k of nu.fields as string[]) out.set(`${k}:${s}`, f);
     if (r.action === "retire") out.set(`state:${s}`, f);
@@ -182,8 +209,7 @@ export function factLabel(db: DB, key: string): string {
   return `${what} of ${subjectLabel(db, id)}`;
 }
 
-function guard(db: DB, facts: Map<string, UserFact> | null, keys: string[], pos: string): void {
-  if (!facts) return;
+function protectedProblems(db: DB, facts: Map<string, UserFact>, keys: string[], pos: string): Problem[] {
   const problems: Problem[] = [];
   for (const k of new Set(keys)) {
     const f = facts.get(k);
@@ -193,7 +219,28 @@ function guard(db: DB, facts: Map<string, UserFact> | null, keys: string[], pos:
       message: `${pos}: the user set ${factLabel(db, k)} in change #${f.change_id} (${f.action}) on ${iso(f.changed_at)}; only a change the user asks for can alter it.`,
     });
   }
+  return problems;
+}
+
+function guard(db: DB, facts: Map<string, UserFact> | null, keys: string[], pos: string): void {
+  if (!facts) return;
+  const problems = protectedProblems(db, facts, keys, pos);
   if (problems.length) throw new Refusal(problems);
+}
+
+// Retiring or merging a subject away ends its name and notes too, so a user rename or
+// note protects the whole subject, as the re-proposal guard already reads it (FU-055,
+// AC-002). One key set for retire, merge and upkeep, so the three can't drift.
+function subjectKeys(db: DB, subjectId: string): string[] {
+  return ["state", "name", "for", "not_for"].map((k) => `${k}:${subjectId}`).concat(groupsOf(db, subjectId).map((g) => `owner:${g.id}`));
+}
+
+// Whether a change not asked for by the user may retire or merge away this subject.
+// Exported for upkeep, whose retirement rule (FEATURE-035 changes it) must keep calling
+// it before each retirement.
+export function subjectProtection(db: DB, subjectId: string, facts: Map<string, UserFact> = userFacts(db), pos = "upkeep"): Problem | null {
+  const problems = protectedProblems(db, facts, subjectKeys(db, subjectId), pos);
+  return problems.length ? { rule: "protected_user_change", message: problems.map((p) => p.message).join(" ") } : null;
 }
 
 // ---- applying changes ----------------------------------------------------------
@@ -225,6 +272,9 @@ function applyOne(db: DB, c: Json, pos: string, askedBy: AskedBy, facts: Map<str
   if (action === "rename") {
     const s = resolveSet(db, c.subject, pos, "subject");
     const name = stringField(c, "name", pos, action);
+    // D-027: only the user may pick a catch-all name (FU-051).
+    const generic = askedBy !== "user" ? genericNameProblem(name, `${pos} (rename)`) : null;
+    if (generic) throw new Refusal([generic]);
     if (name === s.name) throw refusal("no_change", `${pos} (rename): ${subjectLabel(db, s.id)} already has that name.`);
     guard(db, facts, [`name:${s.id}`], pos);
     db.prepare("UPDATE subjects SET name = ?, updated_at = ? WHERE id = ?").run(name, now, s.id);
@@ -249,7 +299,7 @@ function applyOne(db: DB, c: Json, pos: string, askedBy: AskedBy, facts: Map<str
   if (action === "retire") {
     const s = resolveSet(db, c.subject, pos, "subject");
     const groups = groupsOf(db, s.id);
-    guard(db, facts, [`state:${s.id}`, ...groups.map((g) => `owner:${g.id}`)], pos);
+    guard(db, facts, subjectKeys(db, s.id), pos);
     // The group rows go, not just their subject: `topic_group_variants.variant` is a
     // primary key, so a kept row would block the word from any later subject. The log
     // keeps every row in full, so undo puts them back with the same ids.
@@ -264,7 +314,7 @@ function applyOne(db: DB, c: Json, pos: string, askedBy: AskedBy, facts: Map<str
     const into = resolveSet(db, c.into, pos, "into");
     if (d.id === into.id) throw refusal("same_subject", `${pos} (merge): a subject can't be merged into itself (${subjectLabel(db, d.id)}).`);
     const groups = groupsOf(db, d.id);
-    guard(db, facts, [`state:${d.id}`, ...groups.map((g) => `owner:${g.id}`)], pos);
+    guard(db, facts, subjectKeys(db, d.id), pos);
     // `into` keeps its id, name and notes; the merged subject is retired, not deleted,
     // so its id and its tags stay (FR-10).
     for (const g of groups) moveGroup.run(into.id, now, g.id);
@@ -279,10 +329,16 @@ function applyOne(db: DB, c: Json, pos: string, askedBy: AskedBy, facts: Map<str
 
   // split
   const a = resolveSet(db, c.subject, pos, "subject");
-  if (!Array.isArray(c.variants) || c.variants.length === 0 || c.variants.some((v: unknown) => typeof v !== "string" || v.trim() === "")) {
-    throw refusal("bad_shape", `${pos} (split): "variants" must be a non-empty array of non-empty strings.`);
+  // A split by meaning needs no topic words (method plan 5.2 step 5): the split review
+  // of a large subject tagged by the agent splits saves, not words, so `variants` may
+  // be left out or empty. Words that are given must still be held by the subject.
+  const variants: unknown = c.variants ?? [];
+  if (!Array.isArray(variants) || variants.some((v: unknown) => typeof v !== "string" || v.trim() === "")) {
+    throw refusal("bad_shape", `${pos} (split): "variants", when given, must be an array of non-empty strings.`);
   }
   const name = stringField(c, "name", pos, action);
+  const generic = askedBy !== "user" ? genericNameProblem(name, `${pos} (split)`) : null;
+  if (generic) throw new Refusal([generic]);
   const forNote = stringField(c, "for", pos, action);
   const notFor = stringField(c, "not_for", pos, action);
   const groups = groupsOf(db, a.id);
@@ -295,7 +351,7 @@ function applyOne(db: DB, c: Json, pos: string, askedBy: AskedBy, facts: Map<str
     groups.find((g) => norm(g.label) === norm(v));
   const moved: LoggedGroup[] = [];
   const problems: Problem[] = [];
-  for (const raw of c.variants as string[]) {
+  for (const raw of variants as string[]) {
     const g = find(raw.trim());
     if (!g) problems.push({ rule: "variant_not_held", message: `${pos} (split): ${quoted(raw.trim())} is not a word or group label of ${subjectLabel(db, a.id)}.` });
     else if (!moved.includes(g)) moved.push(g);
@@ -537,6 +593,10 @@ export function addSubjects(
   askedBy: AskedBy
 ): { changed: true; batch: string; added: Array<{ id: string; name: string; change_id: number }> } | { changed: false; problems: Problem[] } {
   if (entries.length === 0) return { changed: false, problems: [{ rule: "no_changes", message: "No subject to add." }] };
+  if (askedBy !== "user") {
+    const generic = entries.flatMap((e) => genericNameProblem(e.name, "the new subjects") ?? []);
+    if (generic.length) return { changed: false, problems: generic };
+  }
   const topics = buildTopicIndex(db);
   const { subjects, input } = setListInput(db);
   const all = [...input, ...entries.map((e) => ({ name: e.name, for: e.for, not_for: e.not_for, variants: e.variants }))];
@@ -613,7 +673,8 @@ function describe(db: DB, r: ChangeRow): string {
       return `merge ${subjectLabel(db, s)} into ${subjectLabel(db, nu.into)}: ${plural((nu.groups as string[]).length, "topic group")} moved`;
     case "split": {
       const words = nu.words as string[];
-      return `split ${subjectLabel(db, s)}: new subject ${nu.new_subject.id} ${quoted(nu.new_subject.name)} took ${plural(words.length, "word")} (${words.join(", ")})`;
+      const took = words.length ? `took ${plural(words.length, "word")} (${words.join(", ")})` : "took no words";
+      return `split ${subjectLabel(db, s)}: new subject ${nu.new_subject.id} ${quoted(nu.new_subject.name)} ${took}`;
     }
     case "undo":
       return `undo of change #${nu.undoes_change_id} (${nu.action})${nu.tags_follow_id ? ` with its tag moves (change #${nu.tags_follow_id})` : ""}`;
@@ -635,7 +696,8 @@ function describe(db: DB, r: ChangeRow): string {
         ` (undoes change #${nu.undoes_change_id})`
       );
     case "list_set": {
-      const base = `list_set: ${(nu.subject_ids as string[] | undefined)?.length ?? 0} subjects set after trial ${nu.trial}`;
+      const n = (nu.subject_ids as string[] | undefined)?.length ?? 0;
+      const base = nu.trial === null ? `list_set: ${n} subjects set without a trial` : `list_set: ${n} subjects set after trial ${nu.trial}`;
       if (!nu.reproposal || !nu.replaced) return base;
       const r = nu.replaced as Json;
       return `${base}, replacing the list (${(r.kept as unknown[]).length} kept, ${(r.new as unknown[]).length} new, ${(r.dropped as unknown[]).length} dropped; ${plural((r.tags_returned as unknown[]).length, "tag")} returned to the queue)`;
@@ -821,7 +883,7 @@ function undoTarget(db: DB): { row: ChangeRow; problem: Problem | null } | { row
   if (!REVERSALS[row.action]) {
     // FEATURE-013: a re-proposal belongs to its trial, like the first list's.
     const history = row.action === "list_set" || row.action === "fix_round" || row.action === "reproposal";
-    const why = history ? "it is trial history, which undo does not reverse" : "undo can't reverse that action";
+    const why = history ? "it is list history (the set list and its trial, when one was drawn), which undo does not reverse" : "undo can't reverse that action";
     return {
       row,
       problem: { rule: "cannot_undo", message: `The newest change not yet undone is change #${row.id} (${row.action}, ${iso(row.changed_at)}); ${why}.` },

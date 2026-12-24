@@ -1197,78 +1197,79 @@ epics:
               - The local pi smoke step loads the skill.
 
       - id: FEATURE-011
-        title: Skill and README for kinds, facets, search, sync and upgrade
+        title: The skill and README teach method v4 and every subject command
         type: Feature
-        status: Ready
-        estimate: ~4h
+        status: Done
+        estimate: ~5h
         depends_on:
           - FEATURE-003
           - FEATURE-009
           - FEATURE-013
           - FEATURE-014
-          - FEATURE-018
-          - FEATURE-019
-          - FEATURE-022
-          - FEATURE-026
           - FEATURE-028
-        prd_link: PRD FR-17 (amended), NFR-4; Amendment 2 FR-17 (amended), NFR-8, UJ-3, UJ-7, UJ-8, UJ-9; decision review #8
-        delivery_record: null
-        completed_at: null
-        outcome: The skill teaches any agent the kind scope notes, the facets, subject search, sync, gap-filling and corrections in plain words, and the README and the repository's agent rules explain install, kinds, facets, subjects, sync, gap-filling and the upgrade, with no one user's words.
+          - FEATURE-032
+          - FEATURE-033
+        prd_link: PRD FR-17 (amended by Amendments 2 and 3), NFR-4; Amendment 3 Change 8; D-028, D-029, D-035; FU-020, FU-021, FU-023, FU-033, FU-037, FU-041
+        delivery_record: .project/features/FEATURE-011.md
+        completed_at: "2026-12-23T12:14:00+03:00"
+        outcome: The skill teaches any agent method v4 and every subject command that exists (corrections, subject search, imports and new words, upkeep, consolidation and the split review), and the README is rewritten from the reviewed draft for the built product, with no one user's words.
         acceptance_criteria:
           - id: AC-001
-            text: Every command the skill shows outside the subject run (kinds, facets, search, sync, gap-filling, corrections) runs as written on a catalog copy and returns what the skill says it returns.
+            text: Every command example in the skill (SKILL.md and subject-run.md) runs as written on a harness-loaded catalog copy and returns what the skill says it returns.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-002
-            text: An agent following the skill answers a topic question with a subject search, runs sync when the catalog is more than about 6 hours old, and carries out a "rename" request without reversing it later.
+            text: "The skill states, with numbers and an example on each side: off-topic saves stay \"no subject fits\"; never create or widen a subject to hold leftovers; no catch-all names; sizes come from `subjects counts`; consolidate after the first tagging and answer a split review; a refused quote is resent once from the save's own words; the trial is optional."
             proof:
               - manual
-            status: open
+            status: manual_pending
           - id: AC-003
             text: The skill and the README contain none of one user's own folder names or topics.
             proof:
               - smoke
-            status: open
+            status: passed
           - id: AC-004
-            text: The README describes install from npm, the 21 kinds with scope notes, the facets (reading status, licence types as a guide, link status), subjects with no user step and how to correct them, sync, gap-filling and the upgrade steps (backup, reclassify, old kind names), and the agent rules no longer say that a re-fetch needs a fresh catalog.
+            text: The README is the reviewed draft (D:/pre-kompl-wt/readme-draft/) with review edits E1 to E19 and the 7 kept items, corrected for FEATURE-013 (upkeep is built) and method v4, every README command runs on a catalog copy or is marked as example output, and AGENTS.md's command list and code layout match the code.
             proof:
               - manual
-            status: open
+            status: manual_pending
         test_plan:
           smoke:
-            - Run every command example outside the subject run in the updated skill against a catalog copy and record that each returns the documented shape.
-            - Search the skill and README for the author's folder words and topic words and confirm none appear outside generic examples.
+            - Run every command example in SKILL.md and subject-run.md on a harness-loaded catalog copy and record each output shape (.project/method-v4-plan.md section 5.6, S1).
+            - Search the skill and README for the owner's folder and topic words, listed from a catalog copy with read-only `pre-kompl sql`, and confirm none appear outside generic examples (S2).
+            - Run every command in the README on a copy, or confirm it is marked as example output (S3).
           manual:
-            - In an agent session with the updated skill and a catalog copy, ask a topic question, ask for a sync on an old catalog and ask for a rename; check that the agent searches by subject, syncs, renames and does not reverse the rename in a later run.
-            - Read the README sections and the agent rules on install, kinds, facets, subjects, sync, gap-filling and upgrading.
+            - Read the skill's method v4 rules and check each has numbers and an example on each side.
+            - Read the rewritten README and AGENTS.md's command list and code layout.
         risk_notes:
           - The skill is what any user's agent follows; a wrong command example misleads every user.
           - Examples must stay generic (PRD NFR-4) and plain for the audience of D-006.
+          - The README's "How well subjects work" numbers go public; the owner confirms them first (README review), and FEATURE-036 fills in the measured table.
+          - Docs for facets, sync and gap-filling moved to FEATURE-018, 019, 022 and 026, so they ship with that behaviour.
         tasks:
           - id: TASK-027
-            title: Update the rest of the pre-KOMPL skill
-            status: Ready
-            estimate: ~2h
+            title: The skill teaches method v4 and every subject command
+            status: Done
+            estimate: ~2.5h
             depends_on: []
-            description: Rewrite the skill's kind, facet, subject-search, sync, gap-filling and schema sections for the amended PRD.
+            description: Rewrite the skill's subject run for method v4 and add corrections, subject search, imports and new words, upkeep, consolidation and the split review (FU-020, FU-021, FU-023, FU-033, FU-037, FU-041).
             done_when:
-              - Every command example outside the subject run runs on the catalog copy as documented.
+              - Every subject command example runs on a catalog copy as documented.
           - id: TASK-028
-            title: Update the README and the agent rules
-            status: Ready
-            estimate: ~2h
+            title: README from the reviewed draft, and the agent rules
+            status: Done
+            estimate: ~2.5h
             depends_on:
               - TASK-027
-            description: Describe install, the kind list with scope notes, the facets, subjects without a user step and corrections, sync, gap-filling and the upgrade steps, and update AGENTS.md's rules on re-fetching and sync.
+            description: Write the README from the reviewed draft with edits E1 to E19 and the 7 kept items, corrected for FEATURE-013 and v4, and update AGENTS.md's command list and code layout.
             done_when:
-              - The README and AGENTS.md match the commands and the kind list in the code.
+              - The README and AGENTS.md match the commands and code.
 
   - id: EPIC-005
     title: The subject method is proven before release
     status: In Progress
-    prd_link: Amendment 2 Change 2, FR-47, NFR-9; RA-10, RA-11, RA-13, RA-17; D-010
+    prd_link: Amendment 2 Change 2, FR-47, NFR-9; RA-10, RA-11, RA-13, RA-17; D-010; Amendment 3 Change 7, FR-47 and NFR-9 (amended), D-024, D-032 to D-034
     goal: Before release, known-answer test catalogs show whether agents following the skill tag well enough, against the pass line the owner set.
     risk: High
     features:
@@ -1395,7 +1396,7 @@ epics:
             - The owner reads the MVP record at week close and gives a pass or fail.
         risk_notes:
           - Q13 answered (D-012) - Gemini writes the catalogs and is the third agent, with Haiku as the weaker Claude model. Gemini CLI's free access ended on 18 June 2026, so the owner chooses the free route (Antigravity CLI, a free AI Studio key, or Cursor) when this Feature or the dry run starts (D-013); the Gemini wording follows that choice, and no paid service is used (D-007).
-          - Writer and third agent changed by D-014 (2026-12-22): Cursor on the owner's free plan with a non-Claude model, replacing Gemini CLI (free access ended, D-013).
+          - "Writer and third agent changed by D-014 (2026-12-22): Cursor on the owner's free plan with a non-Claude model, replacing Gemini CLI (free access ended, D-013)."
           - AI-written catalogs are cleaner than real saves (RA-13); a different model family writes them, and the real-links catalog (FEATURE-017) is reported beside them when Q11 allows.
           - Each run costs tokens on the owner's plans (RA-17); runs are capped and the weaker model runs first.
           - The pass line is judgement (Amendment 2); the owner decides pass or fail.
@@ -1482,6 +1483,156 @@ epics:
             done_when:
               - The catalog loads with at least 150 links and its groups.
 
+      - id: FEATURE-031
+        title: A fair known-answer test, with time
+        type: Enabler
+        status: Done
+        estimate: ~6h
+        depends_on:
+          - FEATURE-015
+        prd_link: Amendment 3 Change 7; FR-47 (amended), NFR-9 (amended), success metrics (amended); D-024, D-032, D-034; FU-026, FU-040, FU-048
+        delivery_record: .project/features/FEATURE-031.md
+        completed_at: "2026-12-23T00:27:00+03:00"
+        outcome: The harness scores a run fairly (clean splits, declared merges and acceptable extra groups count as right), reports the strict score beside it, the shape of the list, stability across runs, tokens and wall time, and launches every run in its own folder at a recorded concurrency.
+        acceptance_criteria:
+          - id: AC-001
+            text: "`score` reports fair right, wrong and unsure next to the unchanged strict figures, a shape class for every run subject (match, clean child, declared merge, undeclared merge, fits-nothing extra, small, mixed), B-cubed F and the over-split and over-merge parts of variation of information; on the 12 rerun2 catalog copies, strict equals each run's existing score.json and fair equals the figures recorded in the plan's section 9."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-002
+            text: "The pass line is fair right >= 85%, fair wrong <= 10%, unsure <= 15% and half the fits-nothing saves caught; `unsure_2x` is no longer a pass rule; an answer key may state `granularity` (min_subject_saves, tolerated splits, declared merges) and `acceptable_extra_groups`, and a key without them still loads and scores as before."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-003
+            text: A `stability` subcommand reads several score files and reports, per model and catalog, the subject-count spread, mean pairwise ARI, the medoid run, the pooled unsure lift (only with 20 or more doubt saves) and mean tokens and seconds.
+            proof:
+              - smoke
+            status: passed
+          - id: AC-004
+            text: "`score` takes --started, --ended, --concurrency and --transcript and reports wall seconds, seconds per 100 saves, list-building, tagging and after-tagging seconds, concurrency, and tokens and cost from the transcript; harness/run-agent.sh gives each run its own working folder, home and catalog, sets the API keys empty, and with --dry-run does everything except start the agent."
+            proof:
+              - smoke
+            status: passed
+        test_plan:
+          smoke:
+            - Copy the 12 rerun2 run folders (test-fixtures/f016-scores/rerun2/) into test-fixtures/v4-rescore/, score each with the new flags, and compare strict with score.json, fair with .project/method-v4-plan.md section 9, and times with its phase table.
+            - Run `stability` on the 12 new score files and compare ARI with the plan's section 9 (about 0.77 to 0.94).
+            - Run harness/run-agent.sh --dry-run for one dev and one nondev run and list the folders and environment it set.
+        risk_notes:
+          - A tolerant score can flatter a run; strict stays reported and stays in the goal.
+          - The keys live in git-ignored test-fixtures/, so key v2 is recorded by hash in the Feature record (FU-049).
+          - Harness only; no product code changes, so it can run beside the product Features.
+        tasks:
+          - id: TASK-077
+            title: Fair score, shape classes and pass line v2
+            status: Done
+            estimate: ~2.5h
+            depends_on: []
+            description: Add the fair rule, shape classes, B-cubed and the split VI parts to harness/score.ts; replace unsure_2x with a reported lift.
+            done_when:
+              - The 12 rerun2 copies score with strict unchanged and fair as recorded.
+          - id: TASK-078
+            title: Answer key v2
+            status: Done
+            estimate: ~1h
+            depends_on:
+              - TASK-077
+            description: Read optional `granularity` and `acceptable_extra_groups` in harness/test-catalog.ts; write them into both synthetic keys; correct the dev key's writer_model (FU-048).
+            done_when:
+              - Both keys load, and the dev shopping cluster scores as an acceptable extra in dev-opus-2.
+          - id: TASK-079
+            title: Stability report across runs
+            status: Done
+            estimate: ~1.5h
+            depends_on:
+              - TASK-077
+            description: Add per-save answers to the score JSON and a `stability` subcommand to harness/known-answer.ts.
+            done_when:
+              - The 12 rerun2 scores give the recorded ARI and medoids.
+          - id: TASK-080
+            title: Per-run launcher with time, tokens and concurrency
+            status: Done
+            estimate: ~1h
+            depends_on:
+              - TASK-077
+            description: Add harness/run-agent.sh and the time and transcript flags to `score`.
+            done_when:
+              - A dry run creates a separate folder per run, and re-scoring a rerun2 run with its start, end and transcript gives the recorded seconds and tokens.
+
+      - id: FEATURE-036
+        title: Method v4 measured
+        type: Feature
+        status: Done
+        estimate: ~3h plus runs
+        depends_on:
+          - FEATURE-031
+          - FEATURE-032
+          - FEATURE-033
+          - FEATURE-011
+        prd_link: Amendment 3 Change 7; success metrics (amended); D-024, D-033, D-034; R-001; Q15; FU-050
+        delivery_record: .project/features/FEATURE-036.md
+        completed_at: "2026-12-24T13:14:00+03:00"
+        outcome: Method v4 is measured against the goal in the plan's section 1.3 on both synthetic catalogs with Sonnet and Opus, the results are recorded with the old runs re-scored beside them, and the README's measured table shows them.
+        acceptance_criteria:
+          - id: AC-001
+            text: The 12 rerun2 runs are re-scored with the new scorer and recorded as the "before" row (0 tokens).
+            proof:
+              - smoke
+            status: passed
+          - id: AC-002
+            text: Stage 1 (consolidation-only replays on copies of the 12 rerun2 catalogs) and stage 2 (3 full runs per model per catalog at concurrency 6, same prompt and flags as rerun2) are scored, and every target of the plan's section 1.3 is reported as met or missed with its figure.
+            proof:
+              - smoke
+            status: passed
+          - id: AC-003
+            text: The owner reads the final lists of the medoid runs and judges whether they make sense as subject lists.
+            proof:
+              - manual
+            status: passed
+          - id: AC-004
+            text: The README's measured table shows the v4 figures, tokens and wall time per 100 saves, with the catalog size and concurrency.
+            proof:
+              - manual
+            status: passed
+        test_plan:
+          smoke:
+            - Run the stages with harness/run-agent.sh, score each run, and run `stability` per model and catalog (.project/method-v4-plan.md section 6).
+          manual:
+            - The owner reads the 4 medoid lists and the README's measured table.
+        risk_notes:
+          - "Paid use: D-033 approves stage 1 and stage 2 (caps of $192 in total) after the Claude plan renewal; the plan ends 2026-12-23, so the runs wait for it."
+          - Three runs per group detect only large effects.
+          - If FEATURE-034 has not merged, the runs measure without the titles view and the record says so.
+        tasks:
+          - id: TASK-093
+            title: Re-score the old runs and run stage 1
+            status: Done
+            estimate: ~1h plus 2 to 4M tokens
+            depends_on: []
+            description: Re-score the 12 rerun2 runs; replay consolidation on their copies with the v4 CLI and skill.
+            done_when:
+              - The before row and the stage 1 scores are in the Feature record.
+          - id: TASK-094
+            title: Stage 2 full runs
+            status: Done
+            estimate: ~1h plus about 25M tokens
+            depends_on:
+              - TASK-093
+            description: 12 full runs in two waves of 6, each wave 3 Opus and 3 Sonnet on one catalog.
+            done_when:
+              - Every run has a score with time and tokens, and every group has a stability report.
+          - id: TASK-095
+            title: Record results, the README table and the trial decision
+            status: Done
+            estimate: ~1h
+            depends_on:
+              - TASK-094
+            description: Record met and missed targets, fill the README table, and record whether the optional trial was used or missed (FU-050).
+            done_when:
+              - The Feature record and README carry the figures.
+
   - id: EPIC-006
     title: More ways to filter
     status: Backlog
@@ -1521,10 +1672,16 @@ epics:
             proof:
               - smoke
             status: open
+          - id: AC-005
+            text: "The skill and the README describe reading status (set, clear, filter and count) with generic examples that run as written on a catalog copy."
+            proof:
+              - smoke
+            status: open
         test_plan:
           smoke:
             - On a fresh catalog copy, upgrade and confirm every save is unset; set three saves one by one and five at once; try an unknown value and confirm the refusal; clear one.
             - Filter search by each value and read the status counts; run reclassify and re-ingest one set bookmark, and confirm its reading status is unchanged.
+            - Run the skill's and README's reading-status examples on a catalog copy and record that each returns what they say.
         risk_notes:
           - The reading status is the user's own; no automatic run may set or clear it.
         tasks:
@@ -1588,11 +1745,17 @@ epics:
             proof:
               - smoke
             status: open
+          - id: AC-007
+            text: "The skill and the README describe licences and licence types as a guide, not legal advice, with generic examples that run as written on a catalog copy."
+            proof:
+              - smoke
+            status: open
         test_plan:
           smoke:
             - On a fresh catalog copy, run reclassify and record the counts per type; confirm the repositories marked `NOASSERTION` are unknown and the repositories stored with no licence are no licence; list every licence seen and its type.
             - On a scratch catalog, ingest a notes file with a Creative Commons YouTube video, a standard YouTube video, a Hugging Face model, a Hugging Face dataset and an arXiv paper; record each licence and type.
             - Filter search by two types and read the status counts.
+            - Run the skill's and README's licence examples on a catalog copy and record that each returns what they say.
         risk_notes:
           - Licence types can read as legal advice (RA-18); they are shown as a guide, and ScanCode says its categories are not legally precise.
           - Existing YouTube saves have no stored licence; they get one only from the optional recheck (FEATURE-027).
@@ -1787,12 +1950,18 @@ epics:
             proof:
               - security
             status: open
+          - id: AC-007
+            text: "The skill and the README describe sync and the drop folder, the skill tells the agent to sync first when the catalog is more than about 6 hours old, and each sync example runs as written on a scratch catalog."
+            proof:
+              - smoke
+            status: open
         test_plan:
           smoke:
             - On a scratch catalog, point sync at a test folder holding synthetic Chrome, Brave and Edge profile bookmark files and a broken one; run it, record new saves and folder paths, the skipped profile, and run it again to confirm nothing is added.
             - Drop a small bookmark export file in the drop folder, sync, and sync again; confirm it is ingested once.
             - Run sync with the staleness option twice within the set age and confirm the second run does nothing and says so.
             - On the real machine, run browser discovery only and record which browsers and profiles it finds, without ingesting.
+            - Run the skill's and README's sync examples on a scratch catalog and record that each returns what they say.
           security:
             - Read the sync code's file opens and confirm browser files are opened read-only.
         risk_notes:
@@ -2034,11 +2203,17 @@ epics:
             proof:
               - smoke
             status: open
+          - id: AC-007
+            text: "The skill and the README describe gap-filling, the README's upgrade text says a re-fetch no longer needs a fresh catalog, AGENTS.md's re-fetch rule says the same, and each example runs as written on a catalog copy."
+            proof:
+              - smoke
+            status: open
         test_plan:
           smoke:
             - On a fresh catalog copy, read the class list and the partial counts by class; run reclassify and confirm the 17 dead links show `broken`.
             - Run gap-filling on the copy and record what changed; run it again the same day and confirm nothing is retried; run it with the force option and with the row limit set to 5, and record the counts.
             - On a scratch catalog, ingest a bookmark whose address cannot be reached, run a retry that still fails, and confirm no stored field got worse; ingest a bookmark with its own title and confirm both titles are kept.
+            - Run the skill's and README's gap-filling examples on a catalog copy and read the upgrade text and AGENTS.md's re-fetch rule.
         risk_notes:
           - This is the first in-place re-fetch; AGENTS.md says a re-fetch needs a fresh catalog, and FEATURE-011 updates that rule.
           - Retries use the network and the existing keys (YouTube API, GitHub token); rate limits apply, which the row limit and the schedule respect.
@@ -2130,3 +2305,437 @@ epics:
             description: Refresh licences and types during the recheck, follow moved GitHub repositories to their new address without duplicating the save, and report every change within the row limit.
             done_when:
               - The repository recheck records the licence changes and moves without duplicates.
+
+  - id: EPIC-008
+    title: Subject lists keep their shape
+    status: In Progress
+    prd_link: Amendment 3 Changes 1 to 6 and 8; FR-48 to FR-51; FR-17, FR-21, FR-25 to FR-29, FR-31 (amended); D-018 to D-031, D-036
+    goal: Code knows how big a subject and a list should be for the catalog in hand, closes the easy ways out of a real tagging decision, and keeps the list in shape as saves arrive, using one set of size rules from the first list to every later change, without ever reversing what the user changed or restored.
+    risk: Medium
+    features:
+      - id: FEATURE-032
+        title: One size policy and the consolidation step
+        type: Feature
+        status: Done
+        estimate: ~9h
+        depends_on: []
+        prd_link: Amendment 3 Changes 1, 2 and 4; FR-48, FR-49; FR-21, FR-25, FR-28 (amended); D-018 to D-021, D-023, D-029, D-030; FU-040
+        delivery_record: .project/features/FEATURE-032.md
+        completed_at: "2026-12-23T00:38:00+03:00"
+        outcome: Code computes the floor, keep floor, count band and split-review size from the catalog's size; after the first full tagging a consolidation step retires subjects below the floor and opens one split review for an outsized subject; the run cannot finish before that; and the list can be set without the trial.
+        acceptance_criteria:
+          - id: AC-001
+            text: "`subjects counts` shows the floor, keep floor, band and split-review size for the catalog (5, 3, 6 to 12 and 30 at 150 saves; 12, 6, 7 to 13 and 72 at 394), and `propose` tells the band instead of the 20 to 60 warning; no command takes a flag for these values."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-002
+            text: "`subjects consolidate` refuses until no save waits to be tagged; then it retires every set subject below the floor (sure, topic and unsure saves counted), except one whose retirement the user undid and the last subject, logs each retirement as asked by the run, returns their saves to the queue, and `subjects undo` restores the newest."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-003
+            text: "When the largest subject holds more than 6 floors, consolidation opens one split review; a split sent through `subjects change` (a split may now carry no topic words) or `subjects consolidate --keep \"<reason>\"` closes it; the review does not reopen for that subject until it has grown 1.5 times."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-004
+            text: "`subjects digest --write` refuses with `consolidation_due` or `split_review_open` until the round after the newest list setting is done, and the digest reports the floor, the retirements, the split review and any kept reason."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-005
+            text: "`subjects set` sets a proposed list that passes the list rules when no trial was drawn (first list and re-proposal); a drawn trial still works, with its share check off and its no-fit trigger at 40%."
+            proof:
+              - smoke
+            status: passed
+        test_plan:
+          smoke:
+            - ".project/method-v4-plan.md section 5.2, S1 to S6, on harness-loaded catalogs and rerun2 copies in test-fixtures/, with PRE_KOMPL_DB and PRE_KOMPL_HOME there and the API keys empty: the policy values at 150 and 394 saves; small subjects retire on a dev-opus-4 copy (16 subjects, 5 small) and undo restores one; a split review on a nondev-sonnet-2 copy with a lump above 30; a list set without the trial; the policy on a copy of the owner's catalog; typecheck."
+          manual:
+            - The owner reads the consolidate output and the digest wording.
+        risk_notes:
+          - At 394 saves the floor is 12, so real small interests of 6 to 11 saves would be retired on the owner's catalog (Q15). Retirements are logged and undoable, and an undone one is kept for good.
+          - Existing catalogs with a set list meet `consolidation_due` at their next digest.
+          - Removes FEATURE-012's `counts --max-share` and `--max-near-empty` flags (D-030), a public CLI change approved with Amendment 3.
+        tasks:
+          - id: TASK-081
+            title: One size policy in code
+            status: Done
+            estimate: ~1.5h
+            depends_on: []
+            description: Add one size-policy module and use it in propose's band text, counts, and add-wished's default minimum.
+            done_when:
+              - counts and propose show the policy values for 150 and 394 saves.
+          - id: TASK-082
+            title: Consolidation, retirement and the split review
+            status: Done
+            estimate: ~4h
+            depends_on:
+              - TASK-081
+            description: Add `subjects consolidate`, let a split carry no topic words, and record the round.
+            done_when:
+              - Smoke S2 and S3 pass.
+          - id: TASK-083
+            title: The run cannot finish before consolidation
+            status: Done
+            estimate: ~2h
+            depends_on:
+              - TASK-082
+            description: Refuse `digest --write` until the round is done, and show sizes, retirements and the review in counts and the digest.
+            done_when:
+              - Smoke S2 and S3 show the refusals and the digest lines.
+          - id: TASK-084
+            title: The list can be set without the trial
+            status: Done
+            estimate: ~1.5h
+            depends_on: []
+            description: Let `set` and the tag gate work with no trial, turn the trial's share check off and raise its no-fit trigger to 40%.
+            done_when:
+              - Smoke S4 passes.
+
+      - id: FEATURE-033
+        title: The easy ways out are closed
+        type: Feature
+        status: Done
+        estimate: ~6h
+        depends_on:
+          - FEATURE-032
+        prd_link: Amendment 3 Change 3; FR-50; FR-26, FR-27 (amended); D-025 to D-028
+        delivery_record: .project/features/FEATURE-033.md
+        completed_at: "2026-12-23T01:09:00+03:00"
+        outcome: Catch-all subject names, placeholder wishes and weak quotes are refused when the agent or a run writes them, a failed quote is resent once and stored as unsure on the second failure, and dead pages no longer make a tag unsure.
+        acceptance_criteria:
+          - id: AC-001
+            text: "`propose`, `add-wished` and corrections asked by the agent or a run refuse a name made of catch-all words (`generic_name`), such as \"Misc\", \"Other links\" or \"Personal admin\", and accept \"Household budgeting\"; the same rename asked by the user is applied."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-002
+            text: "A batch with a quote not found in the save's own text, or a quote of only stopwords and address parts, is refused with the save's fields and the longest matching words, and nothing is stored; when the same save fails again it is stored as unsure (`quote_failed`) under the named subject and shown apart in `search --subject`."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-003
+            text: A no-fit tag with a placeholder wish (unknown, none, n/a, other, general, misc, the save's own site, fewer than 3 letters) is refused once, then stored with no wish.
+            proof:
+              - smoke
+            status: passed
+          - id: AC-004
+            text: A dead-link save with a found quote is stored with its subject, not unsure; thin text is still unsure; existing dead-page unsure tags are offered for retry by upkeep.
+            proof:
+              - smoke
+            status: passed
+        test_plan:
+          smoke:
+            - ".project/method-v4-plan.md section 5.3, S1 to S6: catch-all names refused for the agent and applied for the user; a quote resend on a rerun2 copy; a placeholder wish refused then stored with no wish; a dead-link save stored with its subject while thin text stays unsure; the retry offer for old dead-page unsure saves in upkeep; typecheck."
+        risk_notes:
+          - "`--asked-by user` is the agent's word; the exemption relies on it (FU-051)."
+          - A resend doubles a refused batch's cost; agents that misquote often pay more, visibly.
+        tasks:
+          - id: TASK-085
+            title: Catch-all names refused
+            status: Done
+            estimate: ~1.5h
+            depends_on: []
+            description: Add a catch-all name check to the list rules and call it from propose, add-wished and agent or run corrections.
+            done_when:
+              - Smoke S1 passes.
+          - id: TASK-086
+            title: A failed or weak quote is refused once, then stored as unsure
+            status: Done
+            estimate: ~3h
+            depends_on: []
+            description: Remember struck saves, refuse with the save's fields, add the quote_failed reason and the weak-quote rule in `subjects tag`.
+            done_when:
+              - Smoke S2 passes.
+          - id: TASK-087
+            title: Placeholder wishes refused; dead pages leave unsure
+            status: Done
+            estimate: ~1.5h
+            depends_on:
+              - TASK-086
+            description: Add the placeholder-wish rule in `subjects tag` and remove the dead-page branch from the thin-evidence rule.
+            done_when:
+              - Smoke S3 to S5 pass.
+
+      - id: FEATURE-034
+        title: Whole-catalog evidence before proposing
+        type: Feature
+        status: Done
+        estimate: ~4h
+        depends_on:
+          - FEATURE-032
+        prd_link: Amendment 3 Change 5; FR-51; D-031; FU-044
+        delivery_record: .project/features/FEATURE-034.md
+        completed_at: "2026-12-23T00:56:00+03:00"
+        outcome: Before proposing, the agent can read every save's title, site and folder in one compact view, and `propose` warns when two subjects' "not for" notes name each other.
+        acceptance_criteria:
+          - id: AC-001
+            text: "`subjects titles` prints one short line per save (short id, title cut to 80 characters, site, last folder), ordered by folder then title, with --limit (default 2,500) and --json, makes no network call, and records that it was read; the digest says whether the view was used."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-002
+            text: "`propose` stores the list and warns `mutual_not_for` for each pair of subjects whose \"not for\" notes name each other."
+            proof:
+              - smoke
+            status: passed
+        test_plan:
+          smoke:
+            - ".project/method-v4-plan.md section 5.4, S1 to S4: the titles view on a harness-loaded dev catalog (150 lines in folder order, --json parses, under 2 seconds with keys empty); on a fresh copy of the owner's catalog (394 lines, no network); a proposal with two subjects whose not-for notes name each other is stored with the warning; typecheck."
+        risk_notes:
+          - A long view at 2,000 or more saves costs about 26k tokens once.
+        tasks:
+          - id: TASK-088
+            title: Whole-catalog titles view
+            status: Done
+            estimate: ~2.5h
+            depends_on: []
+            description: Add `subjects titles` beside the build sample and its CLI wiring.
+            done_when:
+              - Smoke S1 and S2 pass.
+          - id: TASK-089
+            title: Warning for mutual "not for" notes
+            status: Done
+            estimate: ~1.5h
+            depends_on: []
+            description: Add the pair check to propose's warnings.
+            done_when:
+              - Smoke S3 passes.
+
+      - id: FEATURE-035
+        title: The list re-organises over time by the same rules
+        type: Feature
+        status: Done
+        estimate: ~6h
+        depends_on:
+          - FEATURE-032
+        prd_link: Amendment 3 Change 6; FR-29, FR-31 (amended); D-021, D-030; FU-042 item 4, FU-055
+        delivery_record: .project/features/FEATURE-035.md
+        completed_at: "2026-12-23T11:22:00+03:00"
+        outcome: Upkeep retires subjects below the keep floor and opens split reviews by the same size rules, counts a run once per sync, the re-proposal flag follows the band and catalog growth instead of fixed quarters, and a full new proposal starts from a fresh build sample.
+        acceptance_criteria:
+          - id: AC-001
+            text: "`subjects upkeep` retires a set subject below the keep floor at two runs in a row (kept rules unchanged) and opens a split review for a subject that passes 6 floors or 1.5 times its last reviewed size; two upkeep calls with no import between them count as one run."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-002
+            text: "The re-proposal flag is set when the subject count is outside the band at two judged runs in a row, or when the catalog has at least doubled since the list was set; the quarter levels and the `--max-share` and `--max-near-empty` flags are gone."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-003
+            text: "`subjects sample --redraw` is allowed while the re-proposal flag is set or a re-proposal is open, adding a new build sample and keeping the old one."
+            proof:
+              - smoke
+            status: passed
+          - id: AC-004
+            text: A new subject from a re-proposal or a split is offered for re-tagging, so upkeep does not retire it before its saves were tried.
+            proof:
+              - smoke
+            status: passed
+          - id: AC-005
+            text: The skill's upkeep section teaches the keep floor, the split review and the re-proposal triggers.
+            proof:
+              - manual
+            status: manual_pending
+        test_plan:
+          smoke:
+            - ".project/method-v4-plan.md section 5.5, S1 to S5: on a consolidated rerun2 copy, empty most of one subject with `undo-batch` and run upkeep twice with an import between (it retires) and twice with none (it does not); a user merge that passes 30 opens a split review; user retirements down to 4 subjects on 150 saves set the flag at the second digest, and `counts --max-share 20` is an unknown option; with the flag set, `sample --redraw` adds a sample; typecheck."
+            - On a copy with an open re-proposal, set a list that adds a subject and confirm the re-tag offer names it; the growth trigger is proven by calling its function with recorded figures.
+          manual:
+            - Read the skill's upkeep section.
+        risk_notes:
+          - The growth trigger cannot be shown offline by adding saves; it is proven by calling the pure function with recorded figures.
+          - Upkeep retirements must honour user facts, including the restored facts of a user undo (FEATURE-038, D-036); whichever of the two merges second proves it on a copy.
+        tasks:
+          - id: TASK-090
+            title: Upkeep uses the keep floor and the split review, once per sync
+            status: Done
+            estimate: ~2.5h
+            depends_on: []
+            description: Change upkeep's empty rule to the keep floor, call the split-review trigger, and count a run only when an import happened since the last one (FU-055).
+            done_when:
+              - Smoke S1 and S2 pass, and two calls with no import count as one run.
+          - id: TASK-091
+            title: Re-proposal triggers from the band and growth
+            status: Done
+            estimate: ~2h
+            depends_on: []
+            description: Replace the quarter levels with the band and growth signals and remove the two counts flags.
+            done_when:
+              - Smoke S3 passes.
+          - id: TASK-092
+            title: A fresh build sample and the re-tag offer for new subjects
+            status: Done
+            estimate: ~1.5h
+            depends_on: []
+            description: Allow the redraw under the flag and keep the old sample; offer re-tagging for subjects new from a re-proposal or split (FU-042 item 2).
+            done_when:
+              - Smoke S4 passes, and the re-tag offer names a re-proposal's new subject.
+
+      - id: FEATURE-038
+        title: What the user changed or restored is never reversed
+        type: Bug
+        status: Done
+        estimate: ~4h
+        depends_on: []
+        prd_link: PRD FR-10 (amended), UJ-5, UJ-7 (FEATURE-006's outcome); D-036; FU-053, FU-054, FU-055
+        delivery_record: .project/features/FEATURE-038.md
+        completed_at: "2026-12-23T00:20:00+03:00"
+        outcome: A user's undo of an agent or automatic change protects what it restored, the same way a user's own correction does, and replacing the list after a re-proposal keeps every user change and its topic groups intact.
+        acceptance_criteria:
+          - id: AC-001
+            text: After the user undoes an agent or run change (a rename, notes edit, merge, split or retirement), a later agent or run change that would redo it is refused or skipped with a named reason, and upkeep does not retire a subject whose retirement the user undid.
+            proof:
+              - smoke
+            status: passed
+          - id: AC-002
+            text: An agent merge of a subject the user renamed is refused, the same as any other agent change to a user-protected subject.
+            proof:
+              - smoke
+            status: passed
+          - id: AC-003
+            text: When a re-proposal replaces the set list, a kept subject the user retired gets no new topic groups, a subject kept only by a user rename, notes or state change keeps its topic groups, and no save loses a tag or a topic.
+            proof:
+              - smoke
+            status: passed
+          - id: AC-004
+            text: When replacing the list breaks a list rule, `subjects set` stops with a named refusal and nothing changes, instead of a raw error.
+            proof:
+              - smoke
+            status: passed
+        test_plan:
+          smoke:
+            - On a harness-loaded catalog copy with a set list, let an agent rename and retire subjects, undo both as the user, then run agent changes and upkeep that would redo them; confirm each is refused or skipped with its reason.
+            - On a copy with topic groups and an open re-proposal, make user retire, rename and notes changes, set the new list, and compare topic groups and tags before and after.
+            - Make a user rename to a staged name and confirm `subjects set` gives the named refusal and changes nothing.
+        risk_notes:
+          - Touches the protection rule every automatic change reads (FEATURE-006); a mistake could block legitimate agent work or let a user change be reversed, so the smoke covers both directions.
+          - Overlaps FEATURE-035's upkeep path; whichever merges second proves both on one copy.
+        tasks:
+          - id: TASK-096
+            title: A user undo protects what it restored
+            status: Done
+            estimate: ~2h
+            depends_on: []
+            description: Make a live user undo row protect the facts its undone change touched, refuse an agent merge of a user-renamed subject, and make upkeep honour both (FU-053, FU-055).
+            done_when:
+              - The first smoke step passes in both directions.
+          - id: TASK-097
+            title: List replacement keeps user changes and topic groups
+            status: Done
+            estimate: ~2h
+            depends_on: []
+            description: Skip topic groups whose holder will not be set, keep groups of subjects kept by a user change, and turn a rule failure at set into a named refusal (FU-054, FU-043).
+            done_when:
+              - The second and third smoke steps pass.
+
+      - id: FEATURE-039
+        title: The week-03 review notes and the two measured misses are fixed
+        type: Bug
+        status: Done
+        estimate: ~6h plus runs
+        depends_on: [FEATURE-031, FEATURE-032, FEATURE-033, FEATURE-034, FEATURE-035, FEATURE-011, FEATURE-036, FEATURE-038]
+        prd_link: PRD Amendment 3 (method v4), D-039; week-03 reviewer runs 01 to 03 and the week-close audit; FU-065; FEATURE-036 Results Run D misses 1 to 3
+        delivery_record: .project/features/FEATURE-039.md
+        completed_at: "2026-12-24T17:28:00+03:00"
+        outcome: The small defects the week-03 reviewers found are fixed, a short real wish such as "AI" is kept on its save instead of thrown away, and the two misses FEATURE-036 measured (Sonnet's tokens per 100 saves, one merge that made too many wrong tags) have a found cause and a change that is measured again.
+        acceptance_criteria:
+          - id: AC-001
+            text: Each week-03 review note is fixed, or ruled out with a reason in the record - list replacement keeps a group whose holder the user retired, the trial leaves out every build sample after repeated redraws, a thin save's wish is not refused, an old quote strike does not apply to a much later batch, the titles header says what its mark means, and a replay's list-building time is not reported as a real figure.
+            proof:
+              - smoke
+            status: passed
+          - id: AC-002
+            text: A short wish such as "AI", "UX" or "Go" is no longer refused as a placeholder and no longer lost - it stays on its save as a tag word, and it is not offered as a new subject on its own; real placeholders are still refused.
+            proof:
+              - smoke
+            status: passed
+          - id: AC-003
+            text: The skill, subject-run.md, docs/subjects.md and the design record match the code - the upkeep steps in the order upkeep prints them, the commands agents tried that failed (status with --json, counts before the list is set) and no stale trial refusal.
+            proof:
+              - smoke
+            status: passed
+          - id: AC-004
+            text: The cause of Sonnet's extra tokens and of the travel and camping merge is named from the FEATURE-036 transcripts, and a change is made for each cause found (or the record says why none is warranted).
+            proof:
+              - smoke
+            status: passed
+          - id: AC-005
+            text: Measured again on 3 runs per Sonnet group (6 runs, after the owner's yes for the spend), Sonnet's tokens per 100 saves are at most 1.1 times its rerun2 mean on both catalogs and fair wrong is at most 9 in every run; any target still missed is reported as missed.
+            proof:
+              - smoke
+            status: failed
+        test_plan:
+          smoke:
+            - On rerun2 catalog copies, re-create each review note's failure scenario before the fix and confirm it is gone after; typecheck.
+            - Send a tag batch with wishes "AI", "UX", "Go" and "unknown" and confirm the short ones are kept on their saves and absent from subjects wishes, while "unknown" is refused.
+            - Run every command the skill and docs name exactly as written on a scratch copy.
+            - Re-run the 6 Sonnet runs with harness/run-agent.sh and score them with the fair scorer.
+          manual:
+            - The owner reads the changed skill upkeep section (MT-011 amended).
+        risk_notes:
+          - The token cause may be model behaviour that no skill or output change fixes; then the record says so and the miss stays reported.
+          - The re-measure is a paid run; it needs the owner's yes (D-007, D-016, D-033 cap of $192, $30.13 spent).
+        tasks:
+          - id: TASK-098
+            title: Fix the week-03 review notes in code
+            status: Done
+            estimate: ~2h
+            depends_on: []
+            description: Fix the replaceList move case, the trial's build-sample exclusion, the thin-save wish check, stale quote strikes, the titles header wording and the replay list-building figure (week-03 reviewer runs 01 to 03).
+            done_when:
+              - The first smoke step passes for each note.
+          - id: TASK-099
+            title: Keep short wishes as a tag word
+            status: Done
+            estimate: ~1h
+            depends_on: []
+            description: Refine the placeholder-wish rule so a short real wish is kept on its save as a tag word and not offered as a new subject, while placeholders are still refused (D-039).
+            done_when:
+              - The second smoke step passes.
+          - id: TASK-100
+            title: Make the docs match the code
+            status: Done
+            estimate: ~1h
+            depends_on: [TASK-098, TASK-099]
+            description: Upkeep steps and kept reasons in the skill and docs (begun at week close), the commands agents tried that failed, the stale trial lines in docs/decisions/subject-design.md, and a correction note for FEATURE-034's import list.
+            done_when:
+              - The third smoke step passes.
+          - id: TASK-101
+            title: Find and cut what Sonnet repeats
+            status: Done
+            estimate: ~2h
+            depends_on: []
+            description: Read the FEATURE-036 stage-2 transcripts for where Sonnet's tokens go and why nondev-sonnet-2 merged family travel and car camping; change the skill or the command output for each cause found (FU-065).
+            done_when:
+              - The record names each cause with transcript evidence and the change made for it.
+          - id: TASK-102
+            title: Measure the Sonnet groups again
+            status: Done
+            estimate: ~1h plus runs
+            depends_on: [TASK-098, TASK-099, TASK-100, TASK-101]
+            description: After the owner's yes for the spend, run 3 runs per Sonnet group on the FEATURE-036 setup, score them and report each target as met or missed.
+            done_when:
+              - The fourth smoke step's figures are in the record.
+
+      - id: FEATURE-037
+        title: Two-level subjects
+        type: Feature
+        status: Backlog
+        estimate: ~14h
+        depends_on:
+          - FEATURE-035
+        prd_link: Amendment 3, hierarchy deferral and triggers; FR-46; D-022
+        delivery_record: null
+        completed_at: null
+        outcome: Opened only by a trigger (a real catalog's band top above 25, the same subject kept at two split reviews in a row or re-merged split siblings, or SKOS work starting); grouping-only broader terms, two levels, one broader term per subject.
+        acceptance_criteria: []
+        test_plan: {}
+        risk_notes:
+          - A schema step on the owner's catalog; written in full at /breakdown when a trigger fires.
+          - "Refinement: no AC, test plan or Tasks until a trigger fires (D-022)."
+        tasks: []

@@ -40,6 +40,13 @@ export function listSetAt(db: DB): number | null {
   return (db.prepare("SELECT MIN(created_at) AS t FROM subjects WHERE state = 'set'").get() as { t: number | null }).t;
 }
 
+// The sync mark that upkeep and the band history share (FEATURE-035). An ingest writes
+// or re-files items, so the newest `ingested_at` moving is the sign a sync happened; an
+// ingest that adds nothing is not a new sync, so it counts no run.
+export function lastImportAt(db: DB): number {
+  return (db.prepare("SELECT COALESCE(MAX(ingested_at), 0) AS t FROM items").get() as { t: number }).t;
+}
+
 export interface JoinResult {
   joins: Array<{ subject_id: string; subject_name: string; group_id: string; words: string[] }>;
   not_joined: string[];

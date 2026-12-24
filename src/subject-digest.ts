@@ -1,15 +1,17 @@
 // Whole-catalog counts, the re-proposal flag and the run digest (PRD Amendment 2
 // Change 1 steps 9 and 10, FR-29 and FR-30; docs/decisions/subject-design.md). Once
 // the list is set and the saves are tagged, `subjects counts` reports how the whole
-// catalog stands and records one request for a new list at the next sync when the list
-// has gone lopsided; `subjects digest --write` ends every run with a short digest of
-// plain facts that asks nothing of the person. No network, no LLM, no embedding
-// (NFR-1): the token figure is only what the agent reports.
+// catalog stands and records one request for a new list at the next sync when the
+// subject count stays outside the size rules' band or the catalog has doubled since the
+// list was set (FEATURE-035); `subjects digest --write` ends every run with a short
+// digest of plain facts that asks nothing of the person. No network, no LLM, no
+// embedding (NFR-1): the token figure is only what the agent reports.
 //
-// This module reads the subject tables and writes only two `meta` keys. They live in
-// `meta`, not in `subject_changes`, because the change log holds undoable list and tag
-// changes and an undo reverses "the last change" (FEATURE-006); a digest or a flag is
-// neither. One value each needs no table and no schema step.
+// This module reads the subject tables and writes only three `meta` keys: the digest,
+// the flag and the band history. They live in `meta`, not in `subject_changes`, because
+// the change log holds undoable list and tag changes and an undo reverses "the last
+// change" (FEATURE-006); none of them is that. One value each needs no table and no
+// schema step.
 //
 // subject-list.ts imports this module (the clear in `storeProposal`), and the subject
 // modules already import each other in a cycle, so nothing here uses an imported
@@ -17,19 +19,19 @@
 import type { DB } from "./db.js";
 import { openDb } from "./db.js";
 import { loadConfig } from "./config.js";
-import { payloadOf, strings } from "./subject-sample.js";
+import { payloadOf, strings, TITLES_VIEWED_KEY } from "./subject-sample.js";
 import { norm } from "./subject-list.js";
 import { saveSubjectStates, tagGate } from "./subject-tagging.js";
 import { openReproposal } from "./subject-reproposal.js";
 import type { Problem } from "./subject-trial.js";
+import { catalogSaves, sizePolicy, subjectSizes, type SizePolicy, type SubjectSize } from "./subject-size.js";
+import { newestListSet, readRound, roundProblem, roundSummary, type RoundSummary } from "./subject-shape.js";
+import { lastImportAt } from "./subject-import.js";
 
 const FLAG_KEY = "subject_reproposal_flag";
 const DIGEST_KEY = "subject_digest_latest";
-
-// FR-29 says "about a quarter" and "many"; both are settings (FR-28), and the default
-// for each is a quarter, compared on whole counts (`largest * 4 > saves`) so a figure
-// exactly at the level never crosses it by rounding.
-export interface Levels { maxShare: number | null; maxNearEmpty: number | null }
+const HISTORY_KEY = "subject_reorg_history";
+const HISTORY_KEPT = 5;
 
 export interface CatalogCounts {
   saves: number;
@@ -45,10 +47,11 @@ export interface CatalogCounts {
   per_subject: Array<{ id: string; name: string; saves: number }>;
 }
 
-export interface LevelCrossed { level: "largest_share" | "near_empty"; percent: number; setting: number | "1/4"; text: string }
+export interface ReorgSignal { signal: "count_outside_band" | "catalog_doubled"; text: string }
 
-interface FlagRecord { set: boolean; set_at: string | null; reasons: string[]; levels: LevelsJson | null; cleared_at: string | null }
-interface LevelsJson { max_share: number | "1/4"; max_near_empty: number | "1/4" }
+// A flag written before FEATURE-035 carries `levels` instead of `signals`; it is read
+// without it.
+interface FlagRecord { set: boolean; set_at: string | null; reasons: string[]; signals: string[]; cleared_at: string | null }
 
 export interface Reproposal {
   flag: "set" | "clear";
@@ -62,10 +65,6 @@ export interface Reproposal {
 // Same rounding as `pct` in subject-trial.ts: one decimal.
 const pct = (n: number, of: number) => (of === 0 ? 0 : Math.round((n * 1000) / of) / 10);
 const byName = (a: { name: string }, b: { name: string }) => (norm(a.name) < norm(b.name) ? -1 : norm(a.name) > norm(b.name) ? 1 : 0);
-
-function levelsJson(l: Levels): LevelsJson {
-  return { max_share: l.maxShare ?? "1/4", max_near_empty: l.maxNearEmpty ?? "1/4" };
-}
 
 // ---- counts -----------------------------------------------------------------------
 
@@ -135,33 +134,76 @@ export function catalogCounts(db: DB): CatalogCounts {
   };
 }
 
-// Whole counts, as `crossedThresholds` in subject-trial.ts.
-export function crossedLevels(c: CatalogCounts, l: Levels): LevelCrossed[] {
-  const out: LevelCrossed[] = [];
-  if (c.largest) {
-    const over = l.maxShare === null ? c.largest.saves * 4 > c.saves : c.largest.saves * 100 > l.maxShare * c.saves;
-    if (over) {
-      out.push({
-        level: "largest_share",
-        percent: c.largest.percent,
-        setting: l.maxShare ?? "1/4",
-        text: `"${c.largest.name}" holds ${c.largest.percent}% of all saves, above ${l.maxShare === null ? "a quarter" : `${l.maxShare}%`}`,
-      });
-    }
+// ---- the re-organisation signals (FEATURE-035) -------------------------------------
+
+interface Figures { subjects: number; saves: number }
+
+function outsideBand(x: Figures): boolean {
+  const b = sizePolicy(x.saves).band;
+  return x.subjects < b.low || x.subjects > b.high;
+}
+
+// The two reasons a set list asks to be built again, in whole numbers. The band must be
+// missed at two judged syncs in a row, so one odd sync (a run of retirements, a burst
+// of new subjects) is not enough; growth is measured against N when the list was set,
+// since the list was built for that catalog.
+export function reorgSignals(now: Figures, previous: Figures | null, savesAtSet: number | null): ReorgSignal[] {
+  const out: ReorgSignal[] = [];
+  if (previous !== null && outsideBand(now) && outsideBand(previous)) {
+    const b = sizePolicy(now.saves).band;
+    out.push({ signal: "count_outside_band", text: `${now.subjects} subjects, outside ${b.low} to ${b.high} for ${now.saves} saves` });
   }
-  const n = c.near_empty;
-  if (n.of > 0) {
-    const over = l.maxNearEmpty === null ? n.count * 4 > n.of : n.count * 100 > l.maxNearEmpty * n.of;
-    if (over) {
-      out.push({
-        level: "near_empty",
-        percent: n.percent,
-        setting: l.maxNearEmpty ?? "1/4",
-        text: `${n.count} of ${n.of} subjects (${n.percent}%) ${n.count === 1 ? "has" : "have"} 0 or 1 save, above ${l.maxNearEmpty === null ? "a quarter" : `${l.maxNearEmpty}%`}`,
-      });
-    }
+  if (savesAtSet !== null && savesAtSet > 0 && now.saves >= 2 * savesAtSet) {
+    out.push({ signal: "catalog_doubled", text: `the catalog grew from ${savesAtSet} to ${now.saves} saves since the list was set` });
   }
   return out;
+}
+
+// One entry per judged sync: the sync mark (`lastImportAt`) and the list setting it was
+// judged under, so a second digest in the same sync replaces its entry instead of
+// adding a run, and a new list starts its own history.
+interface ReorgEntry { at: string; import_at: number; list_set_change_id: number | null; subjects: number; saves: number; outside: boolean }
+
+function readHistory(db: DB): ReorgEntry[] {
+  const raw = readMeta(db, HISTORY_KEY);
+  if (raw === null) return [];
+  try {
+    const v = JSON.parse(raw) as { runs?: ReorgEntry[] };
+    return Array.isArray(v.runs) ? v.runs : [];
+  } catch {
+    // A hand-edited value that is not JSON reads as no history, as `readFlag` does.
+    return [];
+  }
+}
+
+interface ReorgInputs { mark: number; list_set_change_id: number | null; previous: ReorgEntry | null; saves_at_set: number | null }
+
+function reorgInputs(db: DB): ReorgInputs {
+  const mark = lastImportAt(db);
+  const listSet = newestListSet(db)?.id ?? null;
+  const previous = [...readHistory(db)].reverse().find((e) => e.list_set_change_id === listSet && e.import_at !== mark) ?? null;
+  // N at setting is stored on the `list_set` row since FEATURE-035. An older row falls
+  // back to the round's N when the round is under that setting; otherwise growth is not
+  // judged until the next setting or round, rather than against a guess.
+  let savesAtSet: number | null = null;
+  const row = db.prepare("SELECT new_json FROM subject_changes WHERE action = 'list_set' ORDER BY id DESC LIMIT 1").get() as
+    | { new_json: string | null }
+    | undefined;
+  try {
+    const s = row?.new_json ? (JSON.parse(row.new_json) as { saves?: unknown }).saves : undefined;
+    if (typeof s === "number") savesAtSet = s;
+  } catch {
+    // A row that is not JSON gives no N; the round's is tried next.
+  }
+  if (savesAtSet === null) {
+    const round = readRound(db);
+    if (round && round.list_set_change_id === listSet && round.saves > 0) savesAtSet = round.saves;
+  }
+  return { mark, list_set_change_id: listSet, previous, saves_at_set: savesAtSet };
+}
+
+function signalsFor(counts: CatalogCounts, inputs: ReorgInputs): ReorgSignal[] {
+  return reorgSignals({ subjects: counts.subjects, saves: counts.saves }, inputs.previous, inputs.saves_at_set);
 }
 
 // ---- the re-proposal flag ----------------------------------------------------------
@@ -183,7 +225,7 @@ function readFlag(db: DB): FlagRecord {
         set: v.set === true,
         set_at: v.set_at ?? null,
         reasons: Array.isArray(v.reasons) ? v.reasons : [],
-        levels: v.levels ?? null,
+        signals: Array.isArray(v.signals) ? v.signals : [],
         cleared_at: v.cleared_at ?? null,
       };
     } catch {
@@ -191,7 +233,7 @@ function readFlag(db: DB): FlagRecord {
       // writes a clean one.
     }
   }
-  return { set: false, set_at: null, reasons: [], levels: null, cleared_at: null };
+  return { set: false, set_at: null, reasons: [], signals: [], cleared_at: null };
 }
 
 export function reproposalFlag(db: DB): FlagRecord {
@@ -207,19 +249,22 @@ export function clearReproposalFlag(db: DB, now: number): void {
 }
 
 // Judged only on whole-catalog figures after tagging: the list is set, no save waits
-// to be tagged, and no proposal is already waiting (FEATURE-013's). A crossed level
-// records the flag once; a set flag is kept as it is (sticky, `set_at` unchanged) and
-// judging never clears it, only a stored proposal does.
-export function judgeReproposal(db: DB, counts: CatalogCounts, crossed: LevelCrossed[], levels: Levels, now: number): Reproposal {
+// to be tagged, and no proposal is already waiting (FEATURE-013's). A signal records the
+// flag once; a set flag is kept as it is (sticky, `set_at` unchanged) and judging never
+// clears it, only a stored proposal does.
+export function judgeReproposal(db: DB, counts: CatalogCounts, signals: ReorgSignal[], now: number): Reproposal {
   let notJudged: string | null = null;
   const proposed = (db.prepare("SELECT COUNT(*) AS n FROM subjects WHERE state = 'proposed'").get() as { n: number }).n;
   if (tagGate(db) !== null) notJudged = "the subject list is not set";
   else if (counts.not_yet_tagged > 0) notJudged = `${counts.not_yet_tagged} saves are not yet tagged`;
   else if (proposed > 0 || openReproposal(db)) notJudged = "a new proposed list is already waiting";
+  // FR-49: the shape is judged after the round, not before it, so small subjects that
+  // consolidation retires never set the sticky flag.
+  else if (roundProblem(db)?.rule === "consolidation_due") notJudged = "the round after the newest list setting is not done";
 
   let f = readFlag(db);
-  if (notJudged === null && crossed.length > 0 && !f.set) {
-    f = { set: true, set_at: new Date(now).toISOString(), reasons: crossed.map((c) => c.text), levels: levelsJson(levels), cleared_at: null };
+  if (notJudged === null && signals.length > 0 && !f.set) {
+    f = { set: true, set_at: new Date(now).toISOString(), reasons: signals.map((s) => s.text), signals: signals.map((s) => s.signal), cleared_at: null };
     writeMeta(db, FLAG_KEY, f);
   }
   return {
@@ -248,7 +293,12 @@ export interface Digest {
   not_yet_tagged: number;
   largest: CatalogCounts["largest"];
   near_empty: CatalogCounts["near_empty"];
-  test: { single_run: boolean; saves: number | null; agreement: { agreeing: number; of: number; percent: number } | null } | null;
+  size: SizePolicy;
+  below_floor: SubjectSize[];
+  round: RoundSummary;
+  test: {
+    single_run: boolean; saves: number | null; agreement: { agreeing: number; of: number; percent: number } | null; without_trial: boolean;
+  } | null;
   reproposal: Reproposal;
   changes: {
     since: string | null;
@@ -256,6 +306,8 @@ export interface Digest {
     logged: { tags_stored: number; tags_undone: number; list_set: number; list_changes: number };
   };
   agent_tokens: number | null;
+  // FEATURE-034: the newest `subjects titles` run on this catalog, or null.
+  titles_viewed_at?: string | null;
   text: string[];
 }
 
@@ -267,11 +319,14 @@ function listTest(db: DB): Digest["test"] {
   if (!row?.new_json) return null;
   try {
     const r = JSON.parse(row.new_json) as {
+      trial?: string | null;
       single_run?: boolean;
       figures?: { saves?: number; single_run?: boolean; agreement?: { agreeing: number; of: number; percent: number } | null };
     };
     const single = r.single_run === true || r.figures?.single_run === true;
-    return { single_run: single, saves: r.figures?.saves ?? null, agreement: single ? null : r.figures?.agreement ?? null };
+    // FEATURE-032: a list set without a trial logs `trial: null`; older rows always name one.
+    const without = "trial" in r && r.trial === null;
+    return { single_run: single, saves: r.figures?.saves ?? null, agreement: single ? null : r.figures?.agreement ?? null, without_trial: without };
   } catch {
     return null;
   }
@@ -290,6 +345,13 @@ function readDigest(db: DB): Digest | null {
 const when = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+// The plain reason for each rule a small subject was kept by (none of the method's words).
+const KEPT_BECAUSE: Record<string, string> = {
+  kept_after_undo: "its retirement was undone",
+  last_subject: "it is the only subject left on the list",
+  protected_user_change: "the person changed it and only they can retire it",
+};
+
 // Plain facts only: no question, no request, nothing for the person to do, and none of
 // the method's words (the AC-004 reader does not know them).
 function digestText(d: Omit<Digest, "text">, previous: Digest | null): string[] {
@@ -302,9 +364,24 @@ function digestText(d: Omit<Digest, "text">, previous: Digest | null): string[] 
   lines.push(`Unsure: ${plural(d.unsure.saves, "save", "saves")} (${d.unsure.percent}%).`);
   if (d.not_yet_tagged > 0) lines.push(`Not yet tagged: ${plural(d.not_yet_tagged, "save", "saves")}.`);
   if (d.largest) lines.push(`The largest subject is "${d.largest.name}" with ${plural(d.largest.saves, "save", "saves")} (${d.largest.percent}% of all saves).`);
-  if (d.near_empty.count === 0) lines.push("Every subject has at least 2 saves.");
-  else lines.push(`Subjects with 0 or 1 save: ${d.near_empty.subjects.map((s) => `${s.name} (${s.saves})`).join(", ")}.`);
-  if (d.test) {
+  const p = d.size;
+  lines.push(`For ${p.saves} saves, a subject needs at least ${p.floor} saves, and the list aims at ${p.band.low} to ${p.band.high} subjects.`);
+  const ret = d.round.retired;
+  if (ret.length === 0) lines.push(`After tagging, no subject had fewer than ${p.floor} saves.`);
+  else {
+    lines.push(
+      `After tagging, ${plural(ret.length, "subject", "subjects")} with fewer than ${p.floor} saves ${ret.length === 1 ? "was" : "were"} retired, ` +
+        `and ${ret.length === 1 ? "its" : "their"} saves went back to be tagged again: ${ret.map((r) => `${r.name} (${r.size})`).join(", ")}.`
+    );
+  }
+  for (const k of d.round.kept) lines.push(`Kept with fewer than ${p.floor} saves: ${k.name} (${k.size}), because ${KEPT_BECAUSE[k.rule] ?? "its retirement was refused"}.`);
+  const sr = d.round.split_review;
+  if (sr?.state === "split") lines.push(`"${sr.name}" (${sr.saves} saves) was split into narrower subjects.`);
+  else if (sr?.state === "kept") lines.push(`"${sr.name}" (${sr.saves} saves) was kept as one subject: ${sr.reason}`);
+  else if (sr?.state === "subject_gone") lines.push(`"${sr.name}" (${sr.saves} saves) was looked at for a split and is no longer on the list.`);
+  if (d.test?.without_trial) {
+    lines.push("The list was set without a trial.");
+  } else if (d.test) {
     const n = d.test.saves ?? 0;
     if (d.test.single_run) {
       lines.push(`Before tagging, the list was tested on ${n} saves in a single run (a second, separate run could not be started), so agreement between runs was not measured.`);
@@ -313,6 +390,7 @@ function digestText(d: Omit<Digest, "text">, previous: Digest | null): string[] 
       lines.push(`Before tagging, the list was tested on ${n} saves by two separate runs, which gave the same answer for ${a.agreeing} of ${a.of} (${a.percent}%).`);
     }
   }
+  lines.push(d.titles_viewed_at ? `The agent last read the titles of all saves on ${when(d.titles_viewed_at)}.` : "The agent has not read the titles of all saves.");
   // The reasons are the ones recorded when the request was made (it is sticky), so
   // they carry their date: today's figures above may have moved since.
   if (d.reproposal.flag === "set") {
@@ -346,15 +424,37 @@ function digestText(d: Omit<Digest, "text">, previous: Digest | null): string[] 
   return lines;
 }
 
+// The key is written as plain ISO text by `subjects titles`; anything else (a hand
+// edit) reads as not read, so the digest never prints a bad date.
+function titlesViewedAt(db: DB): string | null {
+  const raw = readMeta(db, TITLES_VIEWED_KEY);
+  return raw !== null && !Number.isNaN(Date.parse(raw)) ? new Date(raw).toISOString() : null;
+}
+
 // Counts, judges the flag exactly as `counts` does, and stores the digest with its
 // rendered text, so a later read prints exactly what was written. One transaction.
-export function writeDigest(db: DB, opts: { tokens: number | null; levels: Levels }): Digest {
+// A judged run is one sync's end-of-run digest, so only here is the band history
+// written; `counts` reads it and may set the flag from it, but can't add a run.
+export function writeDigest(db: DB, opts: { tokens: number | null }): Digest {
   const now = Date.now();
   let out: Digest | null = null;
   db.transaction(() => {
     const counts = catalogCounts(db);
-    const crossed = crossedLevels(counts, opts.levels);
-    const reproposal = judgeReproposal(db, counts, crossed, opts.levels, now);
+    const policy = sizePolicy(counts.saves);
+    const inputs = reorgInputs(db);
+    const reproposal = judgeReproposal(db, counts, signalsFor(counts, inputs), now);
+    if (reproposal.judged) {
+      const entry: ReorgEntry = {
+        at: new Date(now).toISOString(),
+        import_at: inputs.mark,
+        list_set_change_id: inputs.list_set_change_id,
+        subjects: counts.subjects,
+        saves: counts.saves,
+        outside: outsideBand(counts),
+      };
+      const kept = readHistory(db).filter((e) => !(e.import_at === entry.import_at && e.list_set_change_id === entry.list_set_change_id));
+      writeMeta(db, HISTORY_KEY, { runs: [...kept, entry].slice(-HISTORY_KEPT) });
+    }
     const previous = readDigest(db);
     const fig: ChangeFigures = {
       subjects: counts.subjects,
@@ -404,10 +504,14 @@ export function writeDigest(db: DB, opts: { tokens: number | null; levels: Level
       not_yet_tagged: counts.not_yet_tagged,
       largest: counts.largest,
       near_empty: counts.near_empty,
+      size: policy,
+      below_floor: subjectSizes(db, counts).filter((s) => s.size < policy.floor),
+      round: roundSummary(db),
       test: listTest(db),
       reproposal,
       changes: { since: previous?.written_at ?? null, figures, logged },
       agent_tokens: opts.tokens,
+      titles_viewed_at: titlesViewedAt(db),
     };
     out = { ...d, text: digestText(d, previous) };
     writeMeta(db, DIGEST_KEY, out);
@@ -428,32 +532,26 @@ function wholeNumber(flag: string, v: string, min: number): number {
   return n;
 }
 
-// Same rule as `percentFlag` in subject-trial.ts.
-function percentFlag(flag: string, v: string): number {
-  const n = /^\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : NaN;
-  if (!Number.isFinite(n) || n < 0 || n > 100) {
-    console.error(`${flag} must be a number from 0 to 100 (got "${v}").`);
-    process.exit(1);
-  }
-  return n;
-}
-
-interface LevelOpts { maxShare?: string; maxNearEmpty?: string }
-
-function levelsFrom(opts: LevelOpts): Levels {
-  return {
-    maxShare: opts.maxShare === undefined ? null : percentFlag("--max-share", opts.maxShare),
-    maxNearEmpty: opts.maxNearEmpty === undefined ? null : percentFlag("--max-near-empty", opts.maxNearEmpty),
-  };
-}
-
-function refuse(problems: Problem[], json: boolean | undefined, what: string, key: "shown" | "written"): never {
-  if (json) console.log(JSON.stringify({ [key]: false, problems }, null, 2));
+function refuse(problems: Problem[], json: boolean | undefined, what: string, key: "shown" | "written", extra: Record<string, unknown> = {}): never {
+  if (json) console.log(JSON.stringify({ [key]: false, problems, ...extra }, null, 2));
   else {
     console.error(`Refused; ${what} (${problems.length} problem${problems.length === 1 ? "" : "s"}):`);
     for (const p of problems) console.error(`  ${p.rule}: ${p.message}`);
   }
   process.exit(1);
+}
+
+function sizeLine(p: SizePolicy): string {
+  return (
+    `Size rules for ${p.saves} saves: each subject at least ${p.floor} saves (a set subject is kept down to ${p.keep_floor}); ` +
+    `${p.band.low} to ${p.band.high} subjects; a subject above ${p.split_above} saves is reviewed for a split.`
+  );
+}
+
+function roundLine(r: RoundSummary): string {
+  if (r.state !== "done") return "Round after tagging: due (`pre-kompl subjects consolidate` once no save waits to be tagged)";
+  const review = r.split_review ? `; split review of "${r.split_review.name}" (${r.split_review.saves}): ${r.split_review.state}` : "; no split review";
+  return `Round after tagging: done ${when(r.at!)}: ${r.retired.length} retired${review}`;
 }
 
 function flagLine(r: Reproposal): string {
@@ -464,63 +562,83 @@ function flagLine(r: Reproposal): string {
 
 // ---- `pre-kompl subjects counts` ---------------------------------------------------
 
-// `pre-kompl subjects counts [--max-share <pct>] [--max-near-empty <pct>] [--json]`
-// Reads the whole catalog and records the flag when a level is crossed (idempotent).
-export function cmdSubjectsCounts(opts: LevelOpts & { json?: boolean } = {}): void {
-  const levels = levelsFrom(opts);
+// Whether the count is outside the band now and at the judged sync before, so the agent
+// sees one outside sync coming before it sets the flag.
+function bandLine(c: CatalogCounts, p: SizePolicy, previous: ReorgEntry | null): string {
+  const now = `${c.subjects} subjects, ${outsideBand(c) ? "outside" : "inside"} the band of ${p.band.low} to ${p.band.high} at this sync`;
+  if (previous === null) return `Band: ${now}; no judged sync before it under this list.`;
+  return `Band: ${now}; ${outsideBand(previous) ? "outside" : "inside"} at the judged sync before (${previous.subjects} subjects for ${previous.saves} saves).`;
+}
+
+// `pre-kompl subjects counts [--json]`
+// Reads the whole catalog and records the flag when a signal fires (idempotent).
+export function cmdSubjectsCounts(opts: { json?: boolean } = {}): void {
   const db = openDb(loadConfig().dbPath);
   let gate: Problem | null = null;
-  let res: { counts: CatalogCounts; crossed: LevelCrossed[]; reproposal: Reproposal } | null = null;
+  let size: SizePolicy | null = null;
+  type Res = { counts: CatalogCounts; signals: ReorgSignal[]; previous: ReorgEntry | null; reproposal: Reproposal; below: SubjectSize[]; round: RoundSummary };
+  let res: Res | null = null;
   try {
+    // The size values depend only on the catalog's size, so they are shown even before
+    // a list is set: the agent needs the floor and band to propose one (AC-001).
+    size = sizePolicy(catalogSaves(db));
     gate = tagGate(db);
     if (!gate) {
       db.transaction(() => {
         const counts = catalogCounts(db);
-        const crossed = crossedLevels(counts, levels);
-        res = { counts, crossed, reproposal: judgeReproposal(db, counts, crossed, levels, Date.now()) };
+        const inputs = reorgInputs(db);
+        const signals = signalsFor(counts, inputs);
+        const below = subjectSizes(db, counts).filter((s) => s.size < size!.floor);
+        res = { counts, signals, previous: inputs.previous, reproposal: judgeReproposal(db, counts, signals, Date.now()), below, round: roundSummary(db) };
       })();
     }
   } finally {
     db.close();
   }
-  if (gate || !res) return refuse(gate ? [gate] : [], opts.json, "no counts were shown", "shown");
-  const { counts: c, crossed, reproposal } = res as { counts: CatalogCounts; crossed: LevelCrossed[]; reproposal: Reproposal };
+  if (gate || !res) {
+    if (!opts.json && size) console.log(sizeLine(size));
+    return refuse(gate ? [gate] : [], opts.json, "no counts were shown", "shown", { size });
+  }
+  const { counts: c, signals, previous, reproposal, below, round } = res as Res;
+  const sz = size!;
   if (opts.json) {
-    console.log(JSON.stringify({ ...c, levels: levelsJson(levels), crossed, reproposal }, null, 2));
+    console.log(JSON.stringify({ ...c, signals, reproposal, size: sz, below_floor: below, round }, null, 2));
     return;
   }
-  const lj = levelsJson(levels);
-  const lvl = (v: number | "1/4") => (v === "1/4" ? "a quarter" : `${v}%`);
   console.log(`${c.saves} saves, ${c.subjects} subjects on the set list`);
   console.log(`  With a subject:   ${c.with_subject} (${c.through_topics} through topic words, ${c.tagged} tagged)`);
   console.log(`  No subject fits:  ${c.no_fit.saves} (${c.no_fit.percent}%)`);
   console.log(`  Unsure:           ${c.unsure.saves} (${c.unsure.percent}%)`);
   console.log(`  Not yet tagged:   ${c.not_yet_tagged}`);
   console.log(c.largest ? `Largest subject: "${c.largest.name}" ${c.largest.saves} saves (${c.largest.percent}% of all saves)` : "Largest subject: none (no subject has a save)");
+  console.log(sizeLine(sz));
+  console.log(`Below ${sz.floor} saves: ${below.length ? below.map((s) => `${s.name} (${s.size})`).join(", ") : "none"}`);
+  console.log(roundLine(round));
   console.log(`Subjects with 0 or 1 save: ${c.near_empty.count} of ${c.near_empty.of} (${c.near_empty.percent}%)`);
   for (const s of c.near_empty.subjects) console.log(`  ${s.name} (${s.saves})`);
-  console.log(`Levels: largest subject at most ${lvl(lj.max_share)} of all saves; subjects with 0 or 1 save at most ${lvl(lj.max_near_empty)} of the list`);
-  console.log(crossed.length ? `Crossed: ${crossed.map((x) => x.text).join("; ")}` : "Crossed: none");
+  console.log(bandLine(c, sz, previous));
+  console.log(signals.length ? `Signals: ${signals.map((s) => s.text).join("; ")}` : "Signals: none");
   console.log(flagLine(reproposal));
 }
 
 // ---- `pre-kompl subjects digest` ---------------------------------------------------
 
-// `pre-kompl subjects digest [--write] [--tokens <n>] [--max-share <pct>] [--max-near-empty <pct>] [--json]`
+// `pre-kompl subjects digest [--write] [--tokens <n>] [--json]`
 // With --write: the end-of-run step. Without: prints the latest stored digest.
-export function cmdSubjectsDigest(opts: LevelOpts & { write?: boolean; tokens?: string; json?: boolean } = {}): void {
+export function cmdSubjectsDigest(opts: { write?: boolean; tokens?: string; json?: boolean } = {}): void {
   if (!opts.write && opts.tokens !== undefined) {
     refuse([{ rule: "bad_shape", message: "--tokens is given only with --write: it belongs to the digest being written." }], opts.json, "nothing was shown", "shown");
   }
   if (opts.write) {
     const tokens = opts.tokens === undefined ? null : wholeNumber("--tokens", opts.tokens, 0);
-    const levels = levelsFrom(opts);
     const db = openDb(loadConfig().dbPath);
     let gate: Problem | null = null;
     let d: Digest | null = null;
     try {
-      gate = tagGate(db);
-      if (!gate) d = writeDigest(db, { tokens, levels });
+      // FR-49: a run ends only after the round under the newest list setting, so the
+      // digest is never written over a list whose shape was not checked.
+      gate = tagGate(db) ?? roundProblem(db);
+      if (!gate) d = writeDigest(db, { tokens });
     } finally {
       db.close();
     }

@@ -16,7 +16,10 @@ import type { DB } from "./db.js";
 import { openDb, syncSubjectFts } from "./db.js";
 import { loadConfig } from "./config.js";
 import { readInput } from "./subject-sample.js";
-import { checkQuote, checkTag, DEFAULT_MIN_OWN_TEXT, loadSaveEvidence, QUOTE_MIN_CHARS, quoteChars, type CheckedTag, type SaveEvidence } from "./subject-checks.js";
+import {
+  checkQuote, checkTag, DEFAULT_MIN_OWN_TEXT, loadSaveEvidence, longestMatch, placeholderWish, QUOTE_MIN_CHARS, quoteChars, saveFields, shortWish, weakQuote,
+  type CheckedTag, type SaveEvidence,
+} from "./subject-checks.js";
 import { coveredByTopicMapping, findTrialSample, trialAnswers, trialState, type Problem } from "./subject-trial.js";
 import { norm } from "./subject-list.js";
 
@@ -31,11 +34,12 @@ export function tagGate(db: DB): Problem | null {
   // re-proposal the newest trial is the new list's, and the old list keeps working.
   if (db.prepare("SELECT 1 FROM subjects WHERE state = 'set' LIMIT 1").get()) return null;
   const sample = findTrialSample(db);
+  // D-029: the trial is optional, so with no trial drawn the one thing missing is a set list.
   if (!sample) {
     return {
-      rule: "no_trial",
+      rule: "list_not_set",
       message:
-        "The list is used on the catalog only after the two-run trial; draw it with `pre-kompl subjects trial` (after a proposed list).",
+        "The list is not set yet; store a proposed list with `pre-kompl subjects propose` and set it with `pre-kompl subjects set` (the trial is optional).",
     };
   }
   const state = trialState(db, sample);
@@ -52,12 +56,16 @@ export function tagGate(db: DB): Problem | null {
 }
 
 // The trial behind the set list: the one the newest `list_set` row names, so a later
-// trial (FEATURE-013's re-proposal) can't change which disagreements count.
+// trial (FEATURE-013's re-proposal) can't change which disagreements count. A row with
+// `trial: null` (a list set without a trial, FEATURE-032) means no disagreements: after
+// a re-proposal set that way, the old list's trial must not mark saves unsure again. The
+// newest trial is the fallback only when no list was ever set.
 function setListTrial(db: DB): string | null {
   const row = db
     .prepare("SELECT json_extract(new_json, '$.trial') AS trial FROM subject_changes WHERE action = 'list_set' ORDER BY id DESC LIMIT 1")
     .get() as { trial: string | null } | undefined;
-  return row?.trial ?? findTrialSample(db)?.id ?? null;
+  if (row) return row.trial ?? null;
+  return findTrialSample(db)?.id ?? null;
 }
 
 // The saves the two trial runs answered differently. The answers compare the checked
@@ -190,20 +198,44 @@ export interface RetagEntry {
   current: TagRow;
 }
 
+// The set subjects new on the list, each with the time it became new: one added from
+// wishes or by a split is new from its creation; one a re-proposal brought is new from
+// the `list_set` row that set it, since it was stored (and created) at propose time and
+// tags written between then and the set never saw it.
+function newSubjects(db: DB): Array<{ id: string; name: string; created_at: number }> {
+  const at = new Map<string, number>();
+  for (const s of db.prepare("SELECT id, created_at FROM subjects WHERE state = 'set' AND origin IN ('wish', 'split')").all() as Array<{ id: string; created_at: number }>) {
+    at.set(s.id, s.created_at);
+  }
+  for (const r of db.prepare("SELECT changed_at, new_json FROM subject_changes WHERE action = 'list_set' ORDER BY id").all() as Array<{ changed_at: number; new_json: string | null }>) {
+    let ids: unknown = null;
+    try {
+      ids = r.new_json ? (JSON.parse(r.new_json) as { replaced?: { new?: unknown } }).replaced?.new : null;
+    } catch {
+      // A row that is not JSON names no subject.
+    }
+    if (Array.isArray(ids)) for (const id of ids) if (typeof id === "string") at.set(id, r.changed_at);
+  }
+  if (at.size === 0) return [];
+  const set = db.prepare("SELECT id, name FROM subjects WHERE state = 'set'").all() as Array<{ id: string; name: string }>;
+  return set
+    .filter((s) => at.has(s.id))
+    .map((s) => ({ id: s.id, name: s.name, created_at: at.get(s.id)! }))
+    .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 // The re-tag offer, over live batch tags only (FU-019: one per save). "New subject"
-// means a set subject added from wishes (origin `wish`) after the save's tag was
-// written; subjects from a re-proposal, a split or a correction are not offered here
-// (FU-042). A save names a new subject when the subject's name or one of its topic
-// words passes the quote check's whole-word loose match in the save's own text, so a
-// folder name never counts. An unsure save already retried twice is left out for every
-// reason and counted instead: it stays unsure (FR-31).
+// means a set subject new on the list (`newSubjects`: from wishes, a split or a
+// re-proposal) after the save's tag was written; corrections other than a split create
+// no subject (FU-042 item 2). A save names a new subject when the subject's name or one
+// of its topic words passes the quote check's whole-word loose match in the save's own
+// text, so a folder name never counts. An unsure save already retried twice is left out
+// for every reason and counted instead: it stays unsure (FR-31).
 export function retagOffer(db: DB): { offer: Map<string, RetagEntry>; retry_limit: number } {
   const offer = new Map<string, RetagEntry>();
   let retryLimit = 0;
   const live = db.prepare("SELECT * FROM subject_tags WHERE batch_id IS NOT NULL ORDER BY instance_id").all() as TagRow[];
-  const fresh = db.prepare("SELECT id, name, created_at FROM subjects WHERE state = 'set' AND origin = 'wish' ORDER BY created_at, id").all() as Array<{
-    id: string; name: string; created_at: number;
-  }>;
+  const fresh = newSubjects(db);
   const wordsOf = db.prepare("SELECT v.variant FROM topic_group_variants v JOIN topic_groups g ON g.id = v.group_id WHERE g.subject_id = ?");
   const subjectsNew = fresh.map((w) => ({ ...w, words: [w.name, ...(wordsOf.all(w.id) as Array<{ variant: string }>).map((r) => r.variant)] }));
   const retries = retriesOf(db);
@@ -541,7 +573,55 @@ function parseBatch(text: string): { tags: RawTag[]; problems: Problem[] } {
   return { tags, problems };
 }
 
-type BatchUnsureReason = CheckedTag["unsure_reason"] | "trial_disagreed";
+// D-026: a save whose quote failed is refused once, then stored as unsure
+// (`quote_failed`) under the subject the agent named. The strikes are not undoable
+// state, so they sit in meta, not the change log: written only when a batch is
+// refused, cleared for every save of a stored batch. A missing or malformed value
+// reads as no strikes, so older catalogs need no step.
+const STRIKES_KEY = "subject_quote_strikes";
+type StrikeKind = "quote" | "wish";
+interface Strike { kinds: Set<StrikeKind>; at: number }
+
+// A strike is the memory of one refusal, waiting for its resend; in every recorded run
+// the resend came within minutes. Past an hour it is an old answer, and a much later
+// batch with that save gets its own first refusal (week-03 review note). The worst case
+// of an expired strike is one more refusal. Each strike carries its time; an
+// older-shape value (kinds with no time) reads as no strike.
+const STRIKE_MAX_AGE_MS = 60 * 60 * 1000;
+
+function readStrikes(db: DB, now: number): Map<string, Strike> {
+  const raw = (db.prepare("SELECT value FROM meta WHERE key = ?").get(STRIKES_KEY) as { value: string } | undefined)?.value;
+  const out = new Map<string, Strike>();
+  if (!raw) return out;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
+    for (const [save, v] of Object.entries(parsed as Record<string, unknown>)) {
+      const s = v as { kinds?: unknown; at?: unknown } | null;
+      if (!s || typeof s !== "object" || !Array.isArray(s.kinds) || typeof s.at !== "number") continue;
+      if (now - s.at > STRIKE_MAX_AGE_MS) continue;
+      const kinds = new Set(s.kinds.filter((k): k is StrikeKind => k === "quote" || k === "wish"));
+      if (kinds.size) out.set(save, { kinds, at: s.at });
+    }
+  } catch {
+    // A malformed value counts as no strikes: the worst case is one more refusal.
+  }
+  return out;
+}
+
+function writeStrikes(db: DB, strikes: Map<string, Strike>): void {
+  const live = [...strikes].filter(([, s]) => s.kinds.size > 0);
+  if (live.length === 0) db.prepare("DELETE FROM meta WHERE key = ?").run(STRIKES_KEY);
+  else
+    db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(
+      STRIKES_KEY,
+      JSON.stringify(Object.fromEntries(live.map(([save, s]) => [save, { kinds: [...s.kinds], at: s.at }])))
+    );
+}
+
+// `dead_page` is no longer written (D-025); it stays in the type so old batch rows
+// still print in `review` and `queue --retag`.
+type BatchUnsureReason = CheckedTag["unsure_reason"] | "trial_disagreed" | "quote_failed" | "dead_page";
 
 interface BatchTag {
   save: string;
@@ -554,6 +634,10 @@ interface BatchTag {
   found_in: CheckedTag["found_in"];
   unsure_reason: BatchUnsureReason;
   own_text_length: number;
+  // The placeholder wish a second round stored as no wish (D-027).
+  dropped_wish?: string;
+  // D-039: a short wish ("AI") kept on its save as a tag word, never offered as a subject.
+  short_wish?: true;
 }
 
 // `pre-kompl subjects tag <file|-> [--min-own-text <n>] [--json]`
@@ -650,18 +734,82 @@ export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?
         }
       }
 
+      let checked: Array<BatchTag & { partial_reason: string | null }> = [];
       if (problems.length === 0) {
         const evidence = loadSaveEvidence(db, answers.map((a) => a.save));
         const disagreed = retag ? new Set<string>() : trialDisagreed(db);
-        const results = answers.map((a) => {
+        const readAt = Date.now();
+        const strikes = readStrikes(db, readAt);
+        const struck = (save: string, kind: StrikeKind) => strikes.get(save)?.kinds.has(kind) === true;
+        const newStrikes: Array<[string, StrikeKind]> = [];
+        const results: Array<BatchTag & { partial_reason: string | null }> = answers.map((a) => {
           const ev = evidence.get(a.save)!;
-          // FEATURE-007's checks, unchanged: the quote check, then the thin rule.
+          // FEATURE-007's checks: the quote check, then the thin rule.
           const c = checkTag(ev, { subject_id: a.subject?.id ?? null, subject_name: a.subject?.name ?? null, quote: a.quote, wish: a.wish }, minOwnText);
           let outcome = c.outcome;
           let unsure_reason: BatchUnsureReason = c.unsure_reason;
-          // The trial-disagreed rule comes after the code's own rules, so a dead or thin
-          // save keeps `dead_page` or `thin_text`. The checked subject or wish is kept,
-          // as FEATURE-007 keeps it for thin saves.
+          let subject_id = c.subject_id;
+          let wish = c.wish;
+          let check = c.check;
+          let dropped_wish: string | undefined;
+          // D-026: a missing or weak quote is refused once with the save's fields, then
+          // stored as unsure under the named subject. A thin save is not struck: it is
+          // unsure anyway, so a resend would buy nothing.
+          const failed =
+            a.subject === null || c.unsure_reason !== null ? null
+            : c.check === "quote_not_found" || c.check === "quote_only_in_folder" ? "missing"
+            : c.check === "quote_found" && weakQuote(a.quote ?? "", ev) ? "weak"
+            : null;
+          if (failed !== null && a.subject !== null) {
+            if (failed === "weak") check = "quote_too_weak";
+            if (struck(a.save, "quote")) {
+              outcome = "unsure";
+              unsure_reason = "quote_failed";
+              subject_id = a.subject.id;
+              wish = null;
+            } else {
+              const lm = longestMatch(a.quote ?? "", ev);
+              const fields = saveFields(ev);
+              const why =
+                failed === "weak" ? "is found but holds only stopwords or address parts"
+                : c.check === "quote_only_in_folder" ? "is found only in a folder name, not in the save's own text"
+                : "is not in the save's own text";
+              problems.push({
+                rule: failed === "weak" ? "quote_too_weak" : "quote_not_found",
+                message:
+                  `Tag for ${a.save} names "${a.subject.name}", but the quote "${a.quote}" ${why}. ` +
+                  `Title: "${fields.title}"; description: "${fields.description}"; address: ${fields.address}` +
+                  `${fields.video_tags ? `; video tags: ${fields.video_tags}` : ""}. ` +
+                  `Longest match: ${lm ? `"${lm.words}" in the ${lm.field}` : "none"}. ` +
+                  `Send this save once more with words copied from these fields, or answer "subject": null with a wish; ` +
+                  `a second miss is stored as unsure under "${a.subject.name}".`,
+                save: a.save, fields, longest_match: lm,
+              } as Problem);
+              newStrikes.push([a.save, "quote"]);
+            }
+          }
+          // D-027: a placeholder wish ("unknown", the save's own site) is refused once,
+          // then stored with no wish, so it never feeds `subjects wishes`. A thin save's
+          // placeholder is dropped at once, as its quote is not struck: it is unsure
+          // anyway, so a resend would buy nothing (week-03 review note).
+          if (a.subject === null && a.wish !== null && placeholderWish(a.wish, ev)) {
+            if (struck(a.save, "wish") || c.unsure_reason !== null) {
+              wish = null;
+              dropped_wish = a.wish;
+            } else {
+              problems.push({
+                rule: "placeholder_wish",
+                message:
+                  `Tag for ${a.save}: the wish "${a.wish}" is a placeholder; name the subject you wish for, such as "Board games"; ` +
+                  "a second placeholder is stored with no wish.",
+                save: a.save,
+              } as Problem);
+              newStrikes.push([a.save, "wish"]);
+            }
+          }
+          // The trial-disagreed rule comes after the code's own rules, so a thin or
+          // quote-failed save keeps `thin_text` or `quote_failed`. The checked subject or
+          // wish is kept, as FEATURE-007 keeps it for thin saves.
           if (disagreed.has(a.save) && outcome !== "unsure") {
             outcome = "unsure";
             unsure_reason = "trial_disagreed";
@@ -669,17 +817,34 @@ export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?
           return {
             save: a.save,
             outcome,
-            subject_id: c.subject_id,
-            subject_name: c.subject_id ? a.subject!.name : null,
+            subject_id,
+            subject_name: subject_id ? a.subject!.name : null,
             quote: c.quote,
-            wish: c.wish,
-            check: c.check,
+            wish,
+            check,
             found_in: c.found_in,
             unsure_reason,
             own_text_length: c.own_text_length,
+            ...(dropped_wish !== undefined ? { dropped_wish } : {}),
+            ...(outcome === "no_fit" && wish !== null && shortWish(wish) ? { short_wish: true } : {}),
             partial_reason: ev.partial_reason,
           };
         });
+        if (problems.length > 0) {
+          // A refused batch stores nothing; its only write is the strike memory.
+          for (const [save, kind] of newStrikes) {
+            let s = strikes.get(save);
+            if (!s) strikes.set(save, (s = { kinds: new Set(), at: readAt }));
+            s.kinds.add(kind);
+            s.at = readAt;
+          }
+          db.transaction(() => writeStrikes(db, strikes))();
+        }
+        checked = results;
+      }
+
+      if (problems.length === 0) {
+        const results = checked;
         const batch = `bat_${randomUUID().slice(0, 12)}`;
         const count = (o: string) => results.filter((r) => r.outcome === o).length;
         let replacedCount = 0;
@@ -731,6 +896,10 @@ export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?
             `INSERT INTO subject_changes (changed_at, action, subject_id, old_json, new_json, asked_by, batch_id)
              VALUES (?, 'tag_batch', NULL, ?, ?, 'agent', ?)`
           ).run(now, retag ? JSON.stringify({ replaced: [...replaced.values()] }) : null, JSON.stringify(record), batch);
+          // A stored batch ends its saves' strikes.
+          const strikes = readStrikes(db, now);
+          for (const r of results) strikes.delete(r.save);
+          writeStrikes(db, strikes);
           syncSubjectFts(db);
         })();
         out = { batch, results, remaining: remainingCount(db), replaced: replacedCount };
@@ -746,11 +915,18 @@ export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?
   };
   const count = (o: string) => results.filter((r) => r.outcome === o).length;
   if (opts.json) {
+    // FEATURE-039 (FU-065): `results` lists only the saves where code changed or flagged
+    // the answer. Echoing all 50 stored tags (about 19,500 characters) was re-read by every
+    // later call of a run, though none of the 41 stored batches of FEATURE-036's 12 runs
+    // held an entry needing the agent; the counts and `review` still give the whole batch.
+    const flagged = results.filter(
+      (r) => (r.check !== "quote_found" && r.check !== "agent_no_fit") || r.outcome === "unsure" || r.dropped_wish !== undefined || r.short_wish
+    );
     console.log(
       JSON.stringify(
         {
           stored: true, batch, ...(retag ? { retag: true, replaced } : {}),
-          tags: results.length, subject: count("subject"), no_fit: count("no_fit"), unsure: count("unsure"), results, remaining,
+          tags: results.length, subject: count("subject"), no_fit: count("no_fit"), unsure: count("unsure"), results: flagged, remaining,
         },
         null,
         2
@@ -763,9 +939,14 @@ export function cmdSubjectsTag(file: string, opts: { json?: boolean; minOwnText?
       `${retag ? `, replacing ${replaced} earlier tags` : ""}. ${remaining} saves still to tag.`
   );
   for (const r of results) {
-    if (r.check === "quote_only_in_folder") console.log(`  ${r.save}: quote found only in a folder name; no subject fits, wish "${r.wish}" kept.`);
-    if (r.check === "quote_not_found") console.log(`  ${r.save}: quote not found in the save's own text; no subject fits, wish "${r.wish}" kept.`);
-    if (r.unsure_reason === "dead_page") console.log(`  ${r.save}: unsure: dead page (${r.partial_reason}).`);
+    // Since D-026 these two lines show only for thin saves; any other failed quote is
+    // refused or stored as quote_failed.
+    if (r.unsure_reason === "quote_failed") {
+      console.log(`  ${r.save}: unsure: quote ${r.check === "quote_too_weak" ? "too weak" : "not found"} a second time; kept under "${r.subject_name}" (quote_failed).`);
+    } else if (r.check === "quote_only_in_folder") console.log(`  ${r.save}: quote found only in a folder name; no subject fits, wish "${r.wish}" kept.`);
+    else if (r.check === "quote_not_found") console.log(`  ${r.save}: quote not found in the save's own text; no subject fits, wish "${r.wish}" kept.`);
+    if (r.dropped_wish !== undefined) console.log(`  ${r.save}: no subject fits; placeholder wish "${r.dropped_wish}" dropped.`);
+    if (r.short_wish) console.log(`  ${r.save}: no subject fits; short wish "${r.wish}" kept on the save as a tag word, not offered as a subject.`);
     if (r.unsure_reason === "thin_text") console.log(`  ${r.save}: unsure: own text ${r.own_text_length} letters and digits, under ${minOwnText}.`);
     if (r.unsure_reason === "trial_disagreed") console.log(`  ${r.save}: unsure: the two trial runs disagreed on this save; the checked answer is kept.`);
   }
@@ -869,7 +1050,7 @@ export function cmdSubjectsReview(opts: { batch?: string; subject?: string; json
             (meta.undone_at ? `; undone ${meta.undone_at}` : "")
         );
         for (const t of tags) {
-          const answer = t.subject_name ? `"${t.subject_name}"` : `no subject fits (wish "${t.wish ?? ""}")`;
+          const answer = t.subject_name ? `"${t.subject_name}"` : `no subject fits (${t.wish ? `wish "${t.wish}"` : "no wish"})`;
           const why = t.unsure_reason ? `, unsure: ${t.unsure_reason}` : "";
           lines.push(`  ${t.save}  ${t.title}`);
           lines.push(`    ${t.outcome}: ${answer}; quote ${t.quote === null ? "none" : `"${t.quote}"`}; check ${t.check}${why}`);
